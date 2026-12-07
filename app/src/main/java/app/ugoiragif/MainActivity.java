@@ -1,6 +1,7 @@
 package app.ugoiragif;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -8,9 +9,12 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.ImageDecoder;
 import android.graphics.drawable.AnimatedImageDrawable;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -30,8 +34,10 @@ public class MainActivity extends Activity {
     private ProgressBar progressBar;
     private TextView statusText;
     private ImageView preview;
-    private TextView loginStatus;
-    private Button loginButton;
+    private static final int MENU_ACCOUNT = 1;
+    private MenuItem accountItem;
+    private PixivAccount account;
+    private String loadingUid;
 
     private boolean working;
     private Uri lastUri;
@@ -49,17 +55,7 @@ public class MainActivity extends Activity {
         progressBar = findViewById(R.id.progress);
         statusText = findViewById(R.id.status_text);
         preview = findViewById(R.id.preview);
-        loginStatus = findViewById(R.id.login_status);
-        loginButton = findViewById(R.id.login_button);
-        loginButton.setOnClickListener(v -> {
-            if (PixivSession.isLoggedIn()) {
-                PixivSession.logout();
-                updateLoginUi();
-                showStatus("已登出 pixiv。", false);
-            } else {
-                startActivity(new Intent(this, LoginActivity.class));
-            }
-        });
+        showVersionInTitle();
 
         SharedPreferences prefs = getSharedPreferences("settings", MODE_PRIVATE);
         hqCheck.setChecked(prefs.getBoolean("hq", false));
@@ -79,14 +75,100 @@ public class MainActivity extends Activity {
         updateLoginUi();
     }
 
+    private void showVersionInTitle() {
+        try {
+            String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (getActionBar() != null) getActionBar().setSubtitle("v" + v);
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ---------------------------------------------------------- 右上角帳號按鈕
+
+    @Override
+    public boolean onCreateOptionsMenu(Menu menu) {
+        accountItem = menu.add(Menu.NONE, MENU_ACCOUNT, Menu.NONE, "pixiv 帳號");
+        accountItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        updateAccountIcon();
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == MENU_ACCOUNT) {
+            onAccountClicked();
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
+    }
+
+    private void onAccountClicked() {
+        String uid = PixivSession.userId();
+        if (uid == null) {
+            startActivity(new Intent(this, LoginActivity.class));
+            return;
+        }
+        String name = account != null && !account.name.isEmpty() ? account.name : "pixiv 使用者";
+        new AlertDialog.Builder(this)
+                .setTitle(name)
+                .setMessage("已登入 pixiv（ID " + uid + "）\n可以下載 R-18 作品。")
+                .setPositiveButton("關閉", null)
+                .setNegativeButton("登出", (d, w) -> {
+                    PixivSession.logout();
+                    PixivAccount.clear(this);
+                    account = null;
+                    updateLoginUi();
+                    showStatus("已登出 pixiv。", false);
+                })
+                .show();
+    }
+
+    private void updateAccountIcon() {
+        if (accountItem == null) return;
+        if (account != null && account.avatar != null) {
+            BitmapDrawable d = new BitmapDrawable(getResources(), account.avatar);
+            accountItem.setIcon(d);
+            accountItem.setTitle(account.name.isEmpty() ? "pixiv 帳號" : account.name);
+        } else {
+            accountItem.setIcon(R.drawable.ic_account);
+            accountItem.setTitle(PixivSession.isLoggedIn() ? "pixiv 帳號" : "登入 pixiv");
+        }
+    }
+
+    private int avatarPx() {
+        return Math.round(32 * getResources().getDisplayMetrics().density);
+    }
+
     private void updateLoginUi() {
         String uid = PixivSession.userId();
-        if (uid != null) {
-            loginStatus.setText("已登入 pixiv（ID " + uid + "）");
-            loginButton.setText("登出");
-        } else {
-            loginStatus.setText("未登入（無法下載 R-18 作品）");
-            loginButton.setText("登入 pixiv");
+        if (uid == null) {
+            account = null;
+            updateAccountIcon();
+            return;
+        }
+        if (account == null || !uid.equals(account.userId)) {
+            account = PixivAccount.loadCached(this, uid);
+        }
+        updateAccountIcon();
+        // 沒有頭像或剛登入，就去 pixiv 抓一次
+        if ((account == null || account.avatar == null) && !uid.equals(loadingUid)) {
+            loadingUid = uid;
+            String cookie = PixivSession.cookieHeader();
+            int px = avatarPx();
+            new Thread(() -> {
+                try {
+                    PixivAccount a = PixivAccount.fetch(getApplicationContext(), uid, cookie, px);
+                    runOnUiThread(() -> {
+                        loadingUid = null;
+                        if (uid.equals(PixivSession.userId())) {
+                            account = a;
+                            updateAccountIcon();
+                        }
+                    });
+                } catch (Throwable e) {
+                    runOnUiThread(() -> loadingUid = null);
+                }
+            }, "pixiv-avatar").start();
         }
     }
 
@@ -207,7 +289,6 @@ public class MainActivity extends Activity {
         downloadButton.setEnabled(!w);
         pasteButton.setEnabled(!w);
         hqCheck.setEnabled(!w);
-        loginButton.setEnabled(!w);
         downloadButton.setText(w ? "處理中…" : "下載 GIF");
         if (w) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

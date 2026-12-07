@@ -89,7 +89,7 @@ public final class UgoiraDownloader {
 
     // ------------------------------------------------------------------ 網路
 
-    private static HttpURLConnection open(String url, String referer, String cookie) throws IOException {
+    static HttpURLConnection open(String url, String referer, String cookie) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
@@ -117,7 +117,7 @@ public final class UgoiraDownloader {
                 String msg = json.optString("message", "");
                 String hint = loggedIn
                         ? "\n\n如果是 R-18 作品：請到 pixiv 網頁版「設定 → 顯示設定 → 瀏覽限制」開啟 R-18（R-18G 要另外開）。"
-                        : "\n\n如果是 R-18 作品：請先按上面的「登入 pixiv」。";
+                        : "\n\n如果是 R-18 作品：請先點右上角的人像圖示登入 pixiv。";
                 if (code == 404 || code == 403) {
                     throw new UserFacingException("找不到這個作品，或沒有權限瀏覽。" + hint);
                 }
@@ -156,7 +156,7 @@ public final class UgoiraDownloader {
         }
     }
 
-    private static String readAll(InputStream in) throws IOException {
+    static String readAll(InputStream in) throws IOException {
         try (InputStream is = in) {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];
