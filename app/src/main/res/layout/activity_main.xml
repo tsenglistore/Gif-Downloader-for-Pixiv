@@ -84,14 +84,6 @@
             android:textSize="14sp"
             android:textColor="#444444" />
 
-        <Button
-            android:id="@+id/share_button"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="分享這個 GIF"
-            android:visibility="gone" />
-
         <ImageView
             android:id="@+id/preview"
             android:layout_width="match_parent"

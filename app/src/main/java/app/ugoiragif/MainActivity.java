@@ -29,7 +29,6 @@ public class MainActivity extends Activity {
     private EditText urlInput;
     private Button pasteButton;
     private Button downloadButton;
-    private Button shareButton;
     private CheckBox hqCheck;
     private ProgressBar progressBar;
     private TextView statusText;
@@ -40,7 +39,6 @@ public class MainActivity extends Activity {
     private String loadingUid;
 
     private boolean working;
-    private Uri lastUri;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -50,7 +48,6 @@ public class MainActivity extends Activity {
         urlInput = findViewById(R.id.url_input);
         pasteButton = findViewById(R.id.paste_button);
         downloadButton = findViewById(R.id.download_button);
-        shareButton = findViewById(R.id.share_button);
         hqCheck = findViewById(R.id.hq_check);
         progressBar = findViewById(R.id.progress);
         statusText = findViewById(R.id.status_text);
@@ -64,7 +61,6 @@ public class MainActivity extends Activity {
 
         pasteButton.setOnClickListener(v -> pasteFromClipboard());
         downloadButton.setOnClickListener(v -> startDownload());
-        shareButton.setOnClickListener(v -> shareLast());
 
         handleShareIntent(getIntent());
     }
@@ -184,7 +180,7 @@ public class MainActivity extends Activity {
         if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
         String text = intent.getStringExtra(Intent.EXTRA_TEXT);
         if (text == null) return;
-        urlInput.setText(text.trim());
+        urlInput.setText(PixivUrl.extractUrl(text));
         if (!working) startDownload();
     }
 
@@ -200,7 +196,7 @@ public class MainActivity extends Activity {
             return;
         }
         CharSequence text = clip.getItemAt(0).coerceToText(this);
-        urlInput.setText(text == null ? "" : text.toString().trim());
+        urlInput.setText(text == null ? "" : PixivUrl.extractUrl(text.toString()));
         if (PixivUrl.parseId(urlInput.getText().toString()) > 0) {
             showStatus("已貼上，按「下載 GIF」開始。", false);
         } else {
@@ -219,8 +215,6 @@ public class MainActivity extends Activity {
         boolean hq = hqCheck.isChecked();
         String cookie = PixivSession.cookieHeader();
         setWorking(true);
-        lastUri = null;
-        shareButton.setVisibility(View.GONE);
         preview.setImageDrawable(null);
         preview.setVisibility(View.GONE);
         progressBar.setProgress(0);
@@ -250,10 +244,8 @@ public class MainActivity extends Activity {
     private void onDone(UgoiraDownloader.Result r) {
         setWorking(false);
         progressBar.setProgress(100);
-        lastUri = r.uri;
         showStatus("完成！已存到相簿「Pictures/Pixiv」\n" + r.fileName + "\n"
                 + r.frameCount + " 格・" + UgoiraDownloader.formatSize(r.bytes), false);
-        shareButton.setVisibility(View.VISIBLE);
         showPreview(r.uri);
     }
 
@@ -273,15 +265,6 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {
             // 預覽失敗不影響檔案本身
         }
-    }
-
-    private void shareLast() {
-        if (lastUri == null) return;
-        Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("image/gif");
-        send.putExtra(Intent.EXTRA_STREAM, lastUri);
-        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivity(Intent.createChooser(send, "分享 GIF"));
     }
 
     private void setWorking(boolean w) {

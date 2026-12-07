@@ -14,7 +14,26 @@ public final class PixivUrl {
     };
     private static final Pattern BARE_ID = Pattern.compile("^\\s*(\\d{5,12})\\s*$");
 
+    // 連結：https:// 開頭，到空白或全形標點為止
+    private static final Pattern URL = Pattern.compile("https?://[^\\s\u3000「」『』（）()<>\"'，。、]+");
+
     private PixivUrl() {}
+
+    /**
+     * 從分享文字（例如「標題 | 作者 #pixiv https://www.pixiv.net/artworks/123」）裡只取出連結。
+     * 優先取 pixiv 的連結；找不到任何連結就原樣回傳（去掉頭尾空白）。
+     */
+    public static String extractUrl(String text) {
+        if (text == null) return "";
+        Matcher m = URL.matcher(text);
+        String first = null;
+        while (m.find()) {
+            String u = m.group().replaceAll("[.,;:!?]+$", "");
+            if (first == null) first = u;
+            if (u.contains("pixiv.net")) return u;
+        }
+        return first != null ? first : text.trim();
+    }
 
     /** 找不到就回傳 -1 */
     public static long parseId(String text) {
