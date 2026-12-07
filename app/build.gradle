@@ -10,8 +10,9 @@ android {
         applicationId 'app.ugoiragif'
         minSdk 29          // Android 10 以上
         targetSdk 35
-        versionCode 1
-        versionName '1.0'
+        // 版本號跟著 GitHub 編譯次數自動增加
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer)
+        versionName "1.0.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
     }
 
     // 用專案裡固定的測試金鑰簽名，之後重新編譯的新版可以直接覆蓋安裝

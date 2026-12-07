@@ -9,7 +9,11 @@ Android App：貼上 pixiv 動圖連結，下載後轉成 GIF 存進相簿（`Pi
 
 ---
 
-## 怎麼拿到 APK（不用裝任何開發工具）
+## 下載
+
+到 [Releases](../../releases/latest) 下載最新的 `UgoiraGif.apk`，在手機上開啟安裝。
+
+## 自己編譯（不用裝任何開發工具）
 
 由 GitHub 免費幫你編譯。
 

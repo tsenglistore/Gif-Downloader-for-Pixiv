@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -40,3 +43,17 @@ jobs:
         with:
           name: UgoiraGif-apk
           path: UgoiraGif.apk
+
+      - name: 發佈 Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: 動圖轉 GIF v1.0.${{ github.run_number }}
+          body: |
+            下載下面的 **UgoiraGif.apk**，在 Android 10 以上的手機開啟安裝。
+            新版可以直接覆蓋舊版安裝。
+
+            變更：${{ github.event.head_commit.message }}
+          files: UgoiraGif.apk
+          make_latest: true
