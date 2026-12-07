@@ -34,6 +34,8 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        SystemBars.apply(this, findViewById(R.id.root), findViewById(R.id.top_bar), 56,
+                findViewById(R.id.bottom_nav), 60);
 
         titleText = findViewById(R.id.title_text);
         pages = new View[]{
