@@ -273,6 +273,7 @@ final class DownloadPage {
                 rec.thumbPath = thumb.exists() ? thumb.getAbsolutePath() : "";
                 rec.avatarPath = avatarPath;
                 HistoryStore.add(ctx, rec);
+                CloudBackup.requestSync(ctx);
 
                 a.runOnUiThread(() -> onDone(w, r, hq));
             } catch (Throwable e) {

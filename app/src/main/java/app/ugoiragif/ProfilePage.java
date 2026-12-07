@@ -22,6 +22,8 @@ final class ProfilePage {
     private final Button loginButton;
     private final View logoutRow;
     private final Switch defaultHq;
+    private final TextView cloudStatus;
+    private final View cloudProgress;
 
     private PixivAccount account;
     private String fetchingUid;
@@ -35,6 +37,9 @@ final class ProfilePage {
         loginButton = a.findViewById(R.id.login_button);
         logoutRow = a.findViewById(R.id.row_logout);
         defaultHq = a.findViewById(R.id.default_hq_switch);
+        cloudStatus = a.findViewById(R.id.cloud_status);
+        cloudProgress = a.findViewById(R.id.cloud_progress);
+        a.findViewById(R.id.row_cloud).setOnClickListener(v -> onCloudClicked());
         TextView version = a.findViewById(R.id.version_text);
 
         MainActivity.makeCircle(avatar);
@@ -54,7 +59,66 @@ final class ProfilePage {
                 Toast.makeText(a, "動圖轉 GIF v" + a.versionName(), Toast.LENGTH_SHORT).show());
     }
 
+    // ------------------------------------------------------------------ 雲端備份
+
+    void refreshCloud() {
+        boolean on = CloudBackup.isEnabled(a);
+        boolean syncing = CloudBackup.isSyncing();
+        cloudProgress.setVisibility(syncing ? View.VISIBLE : View.GONE);
+        String err = CloudBackup.lastError(a);
+        StringBuilder sb = new StringBuilder();
+        if (!on) {
+            sb.append("未開啟・開啟後刪除 App 也能找回紀錄");
+        } else {
+            String email = CloudBackup.email(a);
+            sb.append(email.isEmpty() ? "已開啟" : email);
+            sb.append("\n");
+            if (syncing) sb.append("備份中…");
+            else if (CloudBackup.lastSync(a) > 0)
+                sb.append("上次備份：").append(new java.text.SimpleDateFormat("MM/dd HH:mm", java.util.Locale.TAIWAN)
+                        .format(new java.util.Date(CloudBackup.lastSync(a))));
+            else sb.append("尚未備份");
+        }
+        if (!err.isEmpty() && !syncing) sb.append("\n").append(err);
+        cloudStatus.setText(sb.toString());
+        cloudStatus.setTextColor(a.getColor(!err.isEmpty() && !syncing ? R.color.error : R.color.text_secondary));
+    }
+
+    private void onCloudClicked() {
+        if (!CloudBackup.isEnabled(a)) {
+            new AlertDialog.Builder(a)
+                    .setTitle("開啟 Google 雲端備份")
+                    .setMessage("下載紀錄、封面縮圖與作者頭像會備份到你 Google 雲端硬碟裡的「App 專用隱藏資料夾」，"
+                            + "只有這個 App 讀得到。\n\n手機上現有的紀錄會保留並上傳；如果雲端已經有之前的備份，會自動合併。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("登入 Google", (d, w) -> CloudBackup.startEnable(a))
+                    .show();
+            return;
+        }
+        String[] items = {"立即備份", "重新登入／切換 Google 帳號", "停止雲端備份"};
+        new AlertDialog.Builder(a)
+                .setTitle("Google 雲端備份")
+                .setItems(items, (d, which) -> {
+                    if (which == 0) CloudBackup.requestSync(a);
+                    else if (which == 1) CloudBackup.startEnable(a);
+                    else confirmDisableCloud();
+                })
+                .show();
+    }
+
+    private void confirmDisableCloud() {
+        new AlertDialog.Builder(a)
+                .setTitle("停止雲端備份？")
+                .setMessage("之後的下載不會再備份。雲端上已經備份的資料會保留，之後重新開啟就能再合併回來。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("停止", (d, w) -> CloudBackup.disable(a))
+                .show();
+    }
+
+    // ------------------------------------------------------------------ 帳號
+
     void refresh() {
+        refreshCloud();
         String uid = PixivSession.userId();
         if (uid == null) {
             account = null;
@@ -145,6 +209,7 @@ final class ProfilePage {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("清除", (d, w) -> {
                     HistoryStore.clear(a);
+                    CloudBackup.requestSync(a);
                     Toast.makeText(a, "已清除下載紀錄", Toast.LENGTH_SHORT).show();
                 })
                 .show();

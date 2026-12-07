@@ -118,6 +118,35 @@
             <TextView style="@style/RowValue" android:text="Pictures/Pixiv" />
         </LinearLayout>
 
+        <LinearLayout android:id="@+id/row_cloud" style="@style/Row">
+            <ImageView style="@style/RowIcon" android:src="@drawable/ic_cloud" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Google 雲端備份"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp" />
+                <TextView
+                    android:id="@+id/cloud_status"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:lineSpacingExtra="2dp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+            <ProgressBar
+                android:id="@+id/cloud_progress"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:indeterminateTint="@color/accent"
+                android:visibility="gone" />
+        </LinearLayout>
+
         <View style="@style/Divider" />
 
         <LinearLayout android:id="@+id/row_clear_history" style="@style/Row">

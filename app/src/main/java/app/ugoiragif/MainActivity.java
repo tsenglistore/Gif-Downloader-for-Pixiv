@@ -55,6 +55,11 @@ public class MainActivity extends Activity {
         historyPage = new HistoryPage(this);
         profilePage = new ProfilePage(this);
 
+        CloudBackup.onChanged = () -> {
+            profilePage.refreshCloud();
+            if (currentTab == TAB_HISTORY) historyPage.refresh();
+        };
+
         selectTab(TAB_DOWNLOAD);
         handleShareIntent(getIntent());
     }
@@ -81,6 +86,23 @@ public class MainActivity extends Activity {
         profilePage.refresh();
         if (currentTab == TAB_HISTORY) historyPage.refresh();
         downloadPage.onResume();
+        CloudBackup.syncIfStale(this, 30);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (!CloudBackup.handleActivityResult(this, requestCode, resultCode, data)) {
+            super.onActivityResult(requestCode, resultCode, data);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == HistoryPage.REQ_PHOTOS) {
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            historyPage.onPhotoPermissionResult(granted);
+        }
     }
 
     @Override
@@ -92,6 +114,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         downloadPage.release();
+        CloudBackup.onChanged = null;
         super.onDestroy();
     }
 

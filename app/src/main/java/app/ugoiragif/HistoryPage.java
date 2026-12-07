@@ -63,11 +63,38 @@ final class HistoryPage {
             iv.setImageDrawable(drawable);
             if (drawable instanceof AnimatedImageDrawable) ((AnimatedImageDrawable) drawable).start();
         } catch (Exception e) {
-            askRemoveMissing(r);
+            // 重裝 App 後，之前存的 GIF 不再屬於這個 App，需要「讀取相片」權限才能播放
+            if (!hasPhotoPermission()) {
+                pendingPreview = r;
+                a.requestPermissions(new String[]{photoPermission()}, REQ_PHOTOS);
+            } else {
+                askRemoveMissing(r);
+            }
             return;
         }
         d.setContentView(iv);
         d.show();
+    }
+
+    static final int REQ_PHOTOS = 4301;
+    private HistoryStore.Record pendingPreview;
+
+    private static String photoPermission() {
+        return android.os.Build.VERSION.SDK_INT >= 33
+                ? android.Manifest.permission.READ_MEDIA_IMAGES
+                : android.Manifest.permission.READ_EXTERNAL_STORAGE;
+    }
+
+    private boolean hasPhotoPermission() {
+        return a.checkSelfPermission(photoPermission()) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    void onPhotoPermissionResult(boolean granted) {
+        HistoryStore.Record r = pendingPreview;
+        pendingPreview = null;
+        if (r == null) return;
+        if (granted) preview(r);
+        else Toast.makeText(a, "沒有讀取相片的權限，無法播放之前存的 GIF", Toast.LENGTH_LONG).show();
     }
 
     private void askRemoveMissing(HistoryStore.Record r) {
@@ -77,6 +104,7 @@ final class HistoryPage {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("移除", (d, w) -> {
                     HistoryStore.remove(a, r.time);
+                    CloudBackup.requestSync(a);
                     refresh();
                 })
                 .show();
@@ -94,6 +122,7 @@ final class HistoryPage {
                 case 2: openOnPixiv(r); break;
                 case 3:
                     HistoryStore.remove(a, r.time);
+                    CloudBackup.requestSync(a);
                     refresh();
                     break;
                 case 4: confirmDeleteFile(r); break;
@@ -138,6 +167,7 @@ final class HistoryPage {
                         // 檔案本來就不在了
                     }
                     HistoryStore.remove(a, r.time);
+                    CloudBackup.requestSync(a);
                     refresh();
                 })
                 .show();

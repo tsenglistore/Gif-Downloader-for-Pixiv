@@ -137,6 +137,38 @@ final class HistoryStore {
         save(ctx, list);
     }
 
+    /** 把雲端的紀錄併進手機（同一筆不重複），兩邊都保留 */
+    static synchronized void mergeIn(Context ctx, List<Record> incoming) {
+        List<Record> list = load(ctx);
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        for (Record r : list) keys.add(r.id + "_" + r.time);
+        for (Record r : incoming) {
+            if (!keys.add(r.id + "_" + r.time)) continue;
+            // 路徑換成這台手機上的位置（檔案稍後才從雲端下載）
+            r.thumbPath = thumbFile(ctx, r.id, r.time).getAbsolutePath();
+            r.avatarPath = r.userId.isEmpty() ? "" : authorAvatarFile(ctx, r.userId).getAbsolutePath();
+            list.add(r);
+        }
+        list.sort((x, y) -> Long.compare(y.time, x.time));
+        while (list.size() > MAX_RECORDS) list.remove(list.size() - 1);
+        save(ctx, list);
+    }
+
+    /** 只更新縮圖／頭像路徑（不會蓋掉同步期間新增的紀錄） */
+    static synchronized void updatePaths(Context ctx, List<Record> updated) {
+        java.util.Map<Long, Record> byTime = new java.util.HashMap<>();
+        for (Record r : updated) byTime.put(r.time, r);
+        List<Record> list = load(ctx);
+        for (Record r : list) {
+            Record u = byTime.get(r.time);
+            if (u != null && u.id == r.id) {
+                r.thumbPath = u.thumbPath;
+                r.avatarPath = u.avatarPath;
+            }
+        }
+        save(ctx, list);
+    }
+
     static synchronized void clear(Context ctx) {
         for (Record r : load(ctx)) deleteThumb(r);
         save(ctx, new ArrayList<>());

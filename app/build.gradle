@@ -43,3 +43,8 @@ android {
         checkReleaseBuilds false
     }
 }
+
+dependencies {
+    // Google 帳號授權（雲端備份用）
+    implementation 'com.google.android.gms:play-services-auth:21.2.0'
+}
