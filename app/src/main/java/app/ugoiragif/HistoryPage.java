@@ -30,6 +30,7 @@ final class HistoryPage {
     private final MainActivity a;
     private final ListView list;
     private final View empty;
+    private final TextView accountLabel;
     private final Adapter adapter = new Adapter();
     private List<HistoryStore.Record> items = new ArrayList<>();
     private final SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.TAIWAN);
@@ -38,10 +39,18 @@ final class HistoryPage {
         a = activity;
         list = a.findViewById(R.id.history_list);
         empty = a.findViewById(R.id.history_empty);
+        accountLabel = a.findViewById(R.id.history_account);
         list.setAdapter(adapter);
     }
 
     void refresh() {
+        String profile = HistoryStore.profile(a);
+        if (HistoryStore.LOCAL.equals(profile)) {
+            accountLabel.setVisibility(View.GONE);
+        } else {
+            accountLabel.setVisibility(View.VISIBLE);
+            accountLabel.setText(profile + " 的紀錄" + (CloudBackup.isEnabled(a) ? "" : "（雲端備份已停止）"));
+        }
         items = HistoryStore.load(a);
         adapter.notifyDataSetChanged();
         empty.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);

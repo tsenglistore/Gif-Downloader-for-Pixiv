@@ -72,11 +72,40 @@ final class HistoryStore {
     }
 
     private static final int MAX_RECORDS = 500;
+    /** 沒有綁定 Google 帳號時的紀錄 */
+    static final String LOCAL = "local";
 
     private HistoryStore() {}
 
+    // ------------------------------------------------------------------ 每個 Google 帳號各一份紀錄
+
+    static synchronized String profile(Context ctx) {
+        return ctx.getSharedPreferences("history", Context.MODE_PRIVATE).getString("profile", LOCAL);
+    }
+
+    static synchronized void setProfile(Context ctx, String key) {
+        ctx.getSharedPreferences("history", Context.MODE_PRIVATE).edit().putString("profile", key).commit();
+    }
+
+    private static File fileFor(Context ctx, String profile) {
+        if (LOCAL.equals(profile)) return new File(ctx.getFilesDir(), "history.json");
+        return new File(ctx.getFilesDir(), "history_" + profile.replaceAll("[^A-Za-z0-9._@-]", "_") + ".json");
+    }
+
     private static File file(Context ctx) {
-        return new File(ctx.getFilesDir(), "history.json");
+        return fileFor(ctx, profile(ctx));
+    }
+
+    /** 第一次綁定 Google 帳號：把未綁定時的紀錄併進這個帳號（不會丟） */
+    static synchronized void migrateLocalTo(Context ctx, String email) {
+        File local = fileFor(ctx, LOCAL);
+        if (!local.exists()) return;
+        File target = fileFor(ctx, email);
+        List<Record> merged = loadFile(target);
+        mergeInto(ctx, merged, loadFile(local), false);
+        saveFile(ctx, target, merged);
+        //noinspection ResultOfMethodCallIgnored
+        local.delete();
     }
 
     static File thumbFile(Context ctx, long id, long time) {
@@ -91,8 +120,11 @@ final class HistoryStore {
     }
 
     static synchronized List<Record> load(Context ctx) {
+        return loadFile(file(ctx));
+    }
+
+    private static List<Record> loadFile(File f) {
         List<Record> list = new ArrayList<>();
-        File f = file(ctx);
         if (!f.exists()) return list;
         try (FileInputStream in = new FileInputStream(f)) {
             JSONArray arr = new JSONArray(UgoiraDownloader.readAll(in));
@@ -103,15 +135,19 @@ final class HistoryStore {
     }
 
     private static void save(Context ctx, List<Record> list) {
+        saveFile(ctx, file(ctx), list);
+    }
+
+    private static void saveFile(Context ctx, File target, List<Record> list) {
         try {
             JSONArray arr = new JSONArray();
             for (Record r : list) arr.put(r.toJson());
-            File tmp = new File(ctx.getFilesDir(), "history.json.tmp");
+            File tmp = new File(target.getPath() + ".tmp");
             try (OutputStream out = new FileOutputStream(tmp)) {
                 out.write(arr.toString().getBytes(StandardCharsets.UTF_8));
             }
             //noinspection ResultOfMethodCallIgnored
-            tmp.renameTo(file(ctx));
+            tmp.renameTo(target);
         } catch (Exception ignored) {
         }
     }
@@ -140,18 +176,24 @@ final class HistoryStore {
     /** 把雲端的紀錄併進手機（同一筆不重複），兩邊都保留 */
     static synchronized void mergeIn(Context ctx, List<Record> incoming) {
         List<Record> list = load(ctx);
+        mergeInto(ctx, list, incoming, true);
+        save(ctx, list);
+    }
+
+    private static void mergeInto(Context ctx, List<Record> list, List<Record> incoming, boolean fixPaths) {
         java.util.Set<String> keys = new java.util.HashSet<>();
         for (Record r : list) keys.add(r.id + "_" + r.time);
         for (Record r : incoming) {
             if (!keys.add(r.id + "_" + r.time)) continue;
-            // 路徑換成這台手機上的位置（檔案稍後才從雲端下載）
-            r.thumbPath = thumbFile(ctx, r.id, r.time).getAbsolutePath();
-            r.avatarPath = r.userId.isEmpty() ? "" : authorAvatarFile(ctx, r.userId).getAbsolutePath();
+            if (fixPaths) {
+                // 路徑換成這台手機上的位置（檔案稍後才從雲端下載）
+                r.thumbPath = thumbFile(ctx, r.id, r.time).getAbsolutePath();
+                r.avatarPath = r.userId.isEmpty() ? "" : authorAvatarFile(ctx, r.userId).getAbsolutePath();
+            }
             list.add(r);
         }
         list.sort((x, y) -> Long.compare(y.time, x.time));
         while (list.size() > MAX_RECORDS) list.remove(list.size() - 1);
-        save(ctx, list);
     }
 
     /** 只更新縮圖／頭像路徑（不會蓋掉同步期間新增的紀錄） */

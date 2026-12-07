@@ -1,5 +1,7 @@
 package app.ugoiragif;
 
+import android.accounts.Account;
+import android.accounts.AccountManager;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
@@ -43,12 +45,15 @@ import java.util.concurrent.TimeUnit;
  * 使用者在雲端硬碟介面看不到這個資料夾，其他 App 也讀不到。
  *
  * 規則：
- * - 這台手機第一次同步時（剛開啟備份，或重裝 App 後），雲端與手機的紀錄「合併」，兩邊都不會丟。
+ * - 每個 Google 帳號各有一份紀錄（手機上分開存，雲端也是各自的），換帳號只顯示那個帳號的紀錄。
+ * - 換帳號前會先把目前帳號同步一次；就算當下沒網路，資料也還留在手機上那個帳號的檔案裡。
+ * - 某帳號在這台手機第一次同步時（剛登入、或重裝 App 後），雲端與手機的紀錄「合併」，兩邊都不會丟。
  * - 之後以手機為準，上傳覆蓋雲端（所以在手機上刪除紀錄，雲端也會跟著刪）。
  */
 final class CloudBackup {
 
     static final int REQ_AUTH = 4201;
+    static final int REQ_PICK = 4202;
     private static final String SCOPE_APPDATA = "https://www.googleapis.com/auth/drive.appdata";
     private static final String SCOPE_EMAIL = "https://www.googleapis.com/auth/userinfo.email";
     private static final String HISTORY_NAME = "history.json";
@@ -69,7 +74,7 @@ final class CloudBackup {
 
     static boolean isEnabled(Context ctx) { return prefs(ctx).getBoolean("enabled", false); }
     static String email(Context ctx) { return prefs(ctx).getString("email", ""); }
-    static long lastSync(Context ctx) { return prefs(ctx).getLong("lastSync", 0); }
+    static long lastSync(Context ctx) { return prefs(ctx).getLong("lastSync_" + email(ctx), 0); }
     static String lastError(Context ctx) { return prefs(ctx).getString("error", ""); }
     static boolean isSyncing() { return syncing; }
 
@@ -82,17 +87,72 @@ final class CloudBackup {
         if (r != null) main.post(r);
     }
 
-    private static AuthorizationRequest request() {
-        return AuthorizationRequest.builder()
-                .setRequestedScopes(Arrays.asList(new Scope(SCOPE_APPDATA), new Scope(SCOPE_EMAIL)))
-                .build();
+    /** 指定帳號的授權要求（一定指定帳號，才不會被系統拿去用別的帳號） */
+    private static AuthorizationRequest request(String email) {
+        AuthorizationRequest.Builder b = AuthorizationRequest.builder()
+                .setRequestedScopes(Arrays.asList(new Scope(SCOPE_APPDATA), new Scope(SCOPE_EMAIL)));
+        if (email != null && !email.isEmpty()) b.setAccount(new Account(email, "com.google"));
+        return b.build();
     }
 
-    // ------------------------------------------------------------------ 開啟／關閉
+    /** 舊版只有一份紀錄：升級後歸到已開啟備份的那個帳號 */
+    static void migrate(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        String email = email(ctx);
+        if (email.isEmpty() || !HistoryStore.LOCAL.equals(HistoryStore.profile(ctx))) return;
+        if (!isEnabled(ctx)) return;
+        HistoryStore.migrateLocalTo(ctx, email);
+        HistoryStore.setProfile(ctx, email);
+        SharedPreferences.Editor e = p.edit();
+        if (p.getBoolean("merged", false)) e.putBoolean("merged_" + email, true);
+        if (p.contains("lastSync")) e.putLong("lastSync_" + email, p.getLong("lastSync", 0));
+        e.remove("merged").remove("lastSync").apply();
+    }
 
-    /** 使用者按「開啟雲端備份」：跳出 Google 帳號選擇與授權畫面 */
+    // ------------------------------------------------------------------ 開啟／切換帳號
+
+    /** 跳出 Android 的 Google 帳號選擇畫面（也可以在那裡新增帳號） */
+    static void startPickAccount(Activity a) {
+        String cur = email(a);
+        Intent i = AccountManager.newChooseAccountIntent(
+                cur.isEmpty() ? null : new Account(cur, "com.google"), null,
+                new String[]{"com.google"}, "選擇要用來備份下載紀錄的 Google 帳號", null, null, null);
+        try {
+            a.startActivityForResult(i, REQ_PICK);
+        } catch (Exception e) {
+            failEnable(a, e);
+        }
+    }
+
+    private static void onPicked(Activity a, String newEmail) {
+        Context ctx = a.getApplicationContext();
+        String cur = isEnabled(ctx) ? email(ctx) : "";
+        prefs(ctx).edit().putString("pending", newEmail).apply();
+        syncing = true;
+        notifyChanged();
+        worker.execute(() -> {
+            // 換帳號前，先把目前帳號的紀錄同步到它自己的雲端
+            if (!cur.isEmpty() && !cur.equals(newEmail)) {
+                try {
+                    AuthorizationResult r = Tasks.await(
+                            Identity.getAuthorizationClient(ctx).authorize(request(cur)), 30, TimeUnit.SECONDS);
+                    if (!r.hasResolution() && r.getAccessToken() != null) sync(ctx, r.getAccessToken(), cur);
+                } catch (Exception ignored) {
+                    // 沒網路也沒關係：資料還在手機上這個帳號的檔案裡，切回來時會再同步
+                }
+            }
+            syncing = false;
+            main.post(() -> authorizeFor(a, newEmail));
+        });
+    }
+
+    /** 「開啟雲端備份」或「重新登入」：一律先選帳號 */
     static void startEnable(Activity a) {
-        Identity.getAuthorizationClient(a).authorize(request())
+        startPickAccount(a);
+    }
+
+    private static void authorizeFor(Activity a, String email) {
+        Identity.getAuthorizationClient(a).authorize(request(email))
                 .addOnSuccessListener(result -> {
                     if (result.hasResolution() && result.getPendingIntent() != null) {
                         try {
@@ -102,7 +162,7 @@ final class CloudBackup {
                             failEnable(a, e);
                         }
                     } else {
-                        onAuthorized(a, result.getAccessToken());
+                        onAuthorized(a, result.getAccessToken(), email);
                     }
                 })
                 .addOnFailureListener(e -> failEnable(a, e));
@@ -110,15 +170,19 @@ final class CloudBackup {
 
     /** 從 MainActivity.onActivityResult 轉過來；回傳 true 代表已處理 */
     static boolean handleActivityResult(Activity a, int requestCode, int resultCode, Intent data) {
-        if (requestCode != REQ_AUTH) return false;
-        if (resultCode != Activity.RESULT_OK) {
-            setError(a, "已取消 Google 登入");
+        if (requestCode != REQ_AUTH && requestCode != REQ_PICK) return false;
+        if (resultCode != Activity.RESULT_OK || data == null) {
             notifyChanged();
+            return true;
+        }
+        if (requestCode == REQ_PICK) {
+            String name = data.getStringExtra(AccountManager.KEY_ACCOUNT_NAME);
+            if (name != null && !name.isEmpty()) onPicked(a, name);
             return true;
         }
         try {
             AuthorizationResult r = Identity.getAuthorizationClient(a).getAuthorizationResultFromIntent(data);
-            onAuthorized(a, r.getAccessToken());
+            onAuthorized(a, r.getAccessToken(), prefs(a).getString("pending", ""));
         } catch (Exception e) {
             failEnable(a, e);
         }
@@ -130,21 +194,29 @@ final class CloudBackup {
         notifyChanged();
     }
 
-    private static void onAuthorized(Context context, String token) {
+    private static void onAuthorized(Context context, String token, String pickedEmail) {
         Context ctx = context.getApplicationContext();
         if (token == null) {
             failEnable(ctx, new Exception("沒有取得授權"));
             return;
         }
-        // 開啟後第一次同步一定是「合併」，避免任一邊的紀錄被蓋掉
-        prefs(ctx).edit().putBoolean("enabled", true).putBoolean("merged", false).putString("error", "").apply();
         syncing = true;
         notifyChanged();
         worker.execute(() -> {
             try {
-                String email = fetchEmail(token);
-                if (email != null) prefs(ctx).edit().putString("email", email).apply();
-                sync(ctx, token);
+                String email = pickedEmail;
+                if (email == null || email.isEmpty()) {
+                    email = fetchEmail(token);
+                    if (email == null) email = "google";
+                }
+                // 第一次綁定帳號：把未綁定時的紀錄併進這個帳號；之後換帳號就各用各的
+                if (HistoryStore.LOCAL.equals(HistoryStore.profile(ctx))) HistoryStore.migrateLocalTo(ctx, email);
+                HistoryStore.setProfile(ctx, email);
+                // 這個帳號在這台手機上的第一次同步一定是「合併」，避免任一邊的紀錄被蓋掉
+                prefs(ctx).edit().putBoolean("enabled", true).putString("email", email)
+                        .putBoolean("merged_" + email, false).putString("error", "").remove("pending").apply();
+                notifyChanged();
+                sync(ctx, token, email);
             } catch (Exception e) {
                 setError(ctx, describe(e));
             } finally {
@@ -154,8 +226,9 @@ final class CloudBackup {
         });
     }
 
+    /** 停止備份：紀錄留在手機上（仍顯示這個帳號的紀錄），雲端資料也保留 */
     static void disable(Context ctx) {
-        prefs(ctx).edit().clear().apply();
+        prefs(ctx).edit().putBoolean("enabled", false).putString("error", "").apply();
         notifyChanged();
     }
 
@@ -166,15 +239,18 @@ final class CloudBackup {
         Context ctx = context.getApplicationContext();
         if (!isEnabled(ctx)) return;
         worker.execute(() -> {
+            if (isEnabled(ctx) && email(ctx).isEmpty()) adoptUnknownAccount(ctx);
+            String email = email(ctx);
+            if (!isEnabled(ctx) || !email.equals(HistoryStore.profile(ctx))) return;
             syncing = true;
             notifyChanged();
             try {
-                AuthorizationResult r = Tasks.await(Identity.getAuthorizationClient(ctx).authorize(request()),
+                AuthorizationResult r = Tasks.await(Identity.getAuthorizationClient(ctx).authorize(request(email)),
                         30, TimeUnit.SECONDS);
                 if (r.hasResolution() || r.getAccessToken() == null) {
                     setError(ctx, "Google 授權已過期，請點「Google 雲端備份」重新登入");
                 } else {
-                    sync(ctx, r.getAccessToken());
+                    sync(ctx, r.getAccessToken(), email);
                 }
             } catch (Exception e) {
                 setError(ctx, describe(e));
@@ -185,16 +261,33 @@ final class CloudBackup {
         });
     }
 
+    /** 舊版開啟備份時若沒存到 Email：先問 Google 是哪個帳號，再把手機紀錄歸到那個帳號 */
+    private static void adoptUnknownAccount(Context ctx) {
+        try {
+            AuthorizationResult r = Tasks.await(Identity.getAuthorizationClient(ctx).authorize(request("")),
+                    30, TimeUnit.SECONDS);
+            if (r.hasResolution() || r.getAccessToken() == null) return;
+            String email = fetchEmail(r.getAccessToken());
+            if (email == null || email.isEmpty()) return;
+            SharedPreferences p = prefs(ctx);
+            p.edit().putString("email", email).apply();
+            migrate(ctx);
+        } catch (Exception ignored) {
+        }
+    }
+
     /** 距離上次同步超過 minutes 分鐘才同步（開 App 時用） */
     static void syncIfStale(Context ctx, int minutes) {
         if (isEnabled(ctx) && System.currentTimeMillis() - lastSync(ctx) > minutes * 60_000L) requestSync(ctx);
     }
 
-    private static void sync(Context ctx, String token) throws Exception {
+    /** 同步 email 這個帳號；手機上目前顯示的必須就是這個帳號的紀錄 */
+    private static void sync(Context ctx, String token, String email) throws Exception {
+        if (!email.equals(HistoryStore.profile(ctx))) return;
         Map<String, String> remote = listFiles(token);
 
-        // 1. 第一次同步：合併雲端紀錄
-        if (!prefs(ctx).getBoolean("merged", false)) {
+        // 1. 這個帳號在這台手機第一次同步：合併雲端紀錄
+        if (!prefs(ctx).getBoolean("merged_" + email, false)) {
             String hid = remote.get(HISTORY_NAME);
             if (hid != null) {
                 JSONArray arr = new JSONArray(new String(download(token, hid), StandardCharsets.UTF_8));
@@ -202,7 +295,7 @@ final class CloudBackup {
                 for (int i = 0; i < arr.length(); i++) recs.add(HistoryStore.Record.fromJson(arr.getJSONObject(i)));
                 HistoryStore.mergeIn(ctx, recs);
             }
-            prefs(ctx).edit().putBoolean("merged", true).apply();
+            prefs(ctx).edit().putBoolean("merged_" + email, true).apply();
         }
         List<HistoryStore.Record> local = HistoryStore.load(ctx);
 
@@ -270,7 +363,7 @@ final class CloudBackup {
             }
         }
 
-        prefs(ctx).edit().putLong("lastSync", System.currentTimeMillis()).putString("error", "").apply();
+        prefs(ctx).edit().putLong("lastSync_" + email, System.currentTimeMillis()).putString("error", "").apply();
     }
 
     private static String thumbName(HistoryStore.Record r) { return "thumb_" + r.id + "_" + r.time + ".jpg"; }

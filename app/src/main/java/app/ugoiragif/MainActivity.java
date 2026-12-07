@@ -51,6 +51,7 @@ public class MainActivity extends Activity {
             navItems[i].setOnClickListener(v -> selectTab(tab));
         }
 
+        CloudBackup.migrate(this);
         downloadPage = new DownloadPage(this);
         historyPage = new HistoryPage(this);
         profilePage = new ProfilePage(this);

@@ -1,9 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/page_history"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:orientation="vertical"
     android:visibility="gone">
+
+    <TextView
+        android:id="@+id/history_account"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/surface"
+        android:drawableStart="@drawable/ic_cloud"
+        android:drawablePadding="8dp"
+        android:drawableTint="@color/accent"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        android:textColor="@color/text_secondary"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
 
     <ListView
         android:id="@+id/history_list"
@@ -35,4 +58,5 @@
             android:textColor="@color/text_secondary"
             android:textSize="15sp" />
     </LinearLayout>
-</FrameLayout>
+    </FrameLayout>
+</LinearLayout>

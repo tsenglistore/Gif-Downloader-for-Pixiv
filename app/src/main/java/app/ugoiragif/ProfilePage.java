@@ -69,6 +69,8 @@ final class ProfilePage {
         StringBuilder sb = new StringBuilder();
         if (!on) {
             sb.append("未開啟・開啟後刪除 App 也能找回紀錄");
+            String email = CloudBackup.email(a);
+            if (!email.isEmpty()) sb.append("\n目前顯示 ").append(email).append(" 的紀錄");
         } else {
             String email = CloudBackup.email(a);
             sb.append(email.isEmpty() ? "已開啟" : email);
@@ -89,20 +91,31 @@ final class ProfilePage {
             new AlertDialog.Builder(a)
                     .setTitle("開啟 Google 雲端備份")
                     .setMessage("下載紀錄、封面縮圖與作者頭像會備份到你 Google 雲端硬碟裡的「App 專用隱藏資料夾」，"
-                            + "只有這個 App 讀得到。\n\n手機上現有的紀錄會保留並上傳；如果雲端已經有之前的備份，會自動合併。")
+                            + "只有這個 App 讀得到。\n\n每個 Google 帳號各自一份紀錄；選擇帳號後，"
+                            + "手機上這個帳號的紀錄會和雲端合併，不會丟失。")
                     .setNegativeButton("取消", null)
-                    .setPositiveButton("登入 Google", (d, w) -> CloudBackup.startEnable(a))
+                    .setPositiveButton("選擇 Google 帳號", (d, w) -> CloudBackup.startPickAccount(a))
                     .show();
             return;
         }
-        String[] items = {"立即備份", "重新登入／切換 Google 帳號", "停止雲端備份"};
+        String[] items = {"立即備份", "切換 Google 帳號", "停止雲端備份"};
         new AlertDialog.Builder(a)
-                .setTitle("Google 雲端備份")
+                .setTitle(CloudBackup.email(a))
                 .setItems(items, (d, which) -> {
                     if (which == 0) CloudBackup.requestSync(a);
-                    else if (which == 1) CloudBackup.startEnable(a);
+                    else if (which == 1) confirmSwitchAccount();
                     else confirmDisableCloud();
                 })
+                .show();
+    }
+
+    private void confirmSwitchAccount() {
+        new AlertDialog.Builder(a)
+                .setTitle("切換 Google 帳號")
+                .setMessage("會先把 " + CloudBackup.email(a) + " 的紀錄備份到它自己的雲端，"
+                        + "再切換到你選的帳號，只顯示那個帳號的紀錄。\n\n每個帳號的紀錄都會保留，之後切回來就看得到。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("選擇帳號", (d, w) -> CloudBackup.startPickAccount(a))
                 .show();
     }
 
