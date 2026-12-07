@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="top_bar">#1E1E1E</color>
+    <color name="bg">#121212</color>
+    <color name="surface">#1F1F1F</color>
+    <color name="text_primary">#EDEDED</color>
+    <color name="text_secondary">#9E9E9E</color>
+    <color name="icon">#B0B0B0</color>
+    <color name="divider">#2C2C2C</color>
+    <color name="nav_bg">#1A1A1A</color>
+    <color name="media_bg">#1A1A1A</color>
+    <color name="success">#5CCB8A</color>
+    <color name="error">#FF6B6B</color>
+</resources>

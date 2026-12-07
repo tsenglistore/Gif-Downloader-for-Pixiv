@@ -1,96 +1,69 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true">
+    android:background="@color/bg"
+    android:orientation="vertical">
 
+    <!-- 頂部藍色標題列 -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="20dp">
+        android:layout_height="56dp"
+        android:background="@color/top_bar"
+        android:elevation="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp">
 
         <TextView
-            android:layout_width="wrap_content"
+            android:id="@+id/title_text"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:text="貼上 pixiv 動圖連結"
-            android:textSize="18sp"
-            android:textStyle="bold"
-            android:textColor="#222222" />
+            android:layout_weight="1"
+            android:text="下載"
+            android:textColor="@color/on_top_bar"
+            android:textSize="21sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="也可以在 pixiv App 按「分享」→ 選「動圖轉 GIF」"
-            android:textSize="13sp"
-            android:textColor="#777777" />
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
 
-        <EditText
-            android:id="@+id/url_input"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:hint="https://www.pixiv.net/artworks/…"
-            android:inputType="textUri"
-            android:importantForAutofill="no"
-            android:maxLines="3" />
+        <include layout="@layout/page_download" />
+        <include layout="@layout/page_history" />
+        <include layout="@layout/page_profile" />
+    </FrameLayout>
+
+    <!-- 底部導覽列 -->
+    <LinearLayout
+        android:id="@+id/bottom_nav"
+        android:layout_width="match_parent"
+        android:layout_height="60dp"
+        android:background="@color/nav_bg"
+        android:orientation="horizontal">
 
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/paste_button"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="貼上" />
-
-            <Button
-                android:id="@+id/download_button"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="2"
-                android:backgroundTint="#0096FA"
-                android:textColor="#FFFFFF"
-                android:text="下載 GIF" />
+            android:id="@+id/nav_download"
+            style="@style/NavItem">
+            <ImageView style="@style/NavIcon" android:src="@drawable/ic_download" />
+            <TextView style="@style/NavText" android:text="下載" />
         </LinearLayout>
 
-        <CheckBox
-            android:id="@+id/hq_check"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="高畫質（原始尺寸＋抖色減少色帶，檔案較大）" />
+        <LinearLayout
+            android:id="@+id/nav_history"
+            style="@style/NavItem">
+            <ImageView style="@style/NavIcon" android:src="@drawable/ic_history" />
+            <TextView style="@style/NavText" android:text="紀錄" />
+        </LinearLayout>
 
-        <ProgressBar
-            android:id="@+id/progress"
-            style="@android:style/Widget.Material.ProgressBar.Horizontal"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:max="100" />
-
-        <TextView
-            android:id="@+id/status_text"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textIsSelectable="true"
-            android:textSize="14sp"
-            android:textColor="#444444" />
-
-        <ImageView
-            android:id="@+id/preview"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:adjustViewBounds="true"
-            android:contentDescription="GIF 預覽"
-            android:visibility="gone" />
+        <LinearLayout
+            android:id="@+id/nav_profile"
+            style="@style/NavItem">
+            <ImageView style="@style/NavIcon" android:src="@drawable/ic_person" />
+            <TextView style="@style/NavText" android:text="個人首頁" />
+        </LinearLayout>
     </LinearLayout>
-</ScrollView>
+</LinearLayout>
