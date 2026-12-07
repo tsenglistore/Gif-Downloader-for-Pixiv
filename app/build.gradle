@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'app.ugoiragif'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'app.ugoiragif'
+        minSdk 29          // Android 10 以上
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+
+    // 用專案裡固定的測試金鑰簽名，之後重新編譯的新版可以直接覆蓋安裝
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+        encoding 'UTF-8'
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
