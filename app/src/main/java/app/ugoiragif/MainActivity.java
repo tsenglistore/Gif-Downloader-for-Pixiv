@@ -30,6 +30,8 @@ public class MainActivity extends Activity {
     private ProgressBar progressBar;
     private TextView statusText;
     private ImageView preview;
+    private TextView loginStatus;
+    private Button loginButton;
 
     private boolean working;
     private Uri lastUri;
@@ -47,6 +49,17 @@ public class MainActivity extends Activity {
         progressBar = findViewById(R.id.progress);
         statusText = findViewById(R.id.status_text);
         preview = findViewById(R.id.preview);
+        loginStatus = findViewById(R.id.login_status);
+        loginButton = findViewById(R.id.login_button);
+        loginButton.setOnClickListener(v -> {
+            if (PixivSession.isLoggedIn()) {
+                PixivSession.logout();
+                updateLoginUi();
+                showStatus("已登出 pixiv。", false);
+            } else {
+                startActivity(new Intent(this, LoginActivity.class));
+            }
+        });
 
         SharedPreferences prefs = getSharedPreferences("settings", MODE_PRIVATE);
         hqCheck.setChecked(prefs.getBoolean("hq", false));
@@ -58,6 +71,23 @@ public class MainActivity extends Activity {
         shareButton.setOnClickListener(v -> shareLast());
 
         handleShareIntent(getIntent());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updateLoginUi();
+    }
+
+    private void updateLoginUi() {
+        String uid = PixivSession.userId();
+        if (uid != null) {
+            loginStatus.setText("已登入 pixiv（ID " + uid + "）");
+            loginButton.setText("登出");
+        } else {
+            loginStatus.setText("未登入（無法下載 R-18 作品）");
+            loginButton.setText("登入 pixiv");
+        }
     }
 
     @Override
@@ -105,6 +135,7 @@ public class MainActivity extends Activity {
             return;
         }
         boolean hq = hqCheck.isChecked();
+        String cookie = PixivSession.cookieHeader();
         setWorking(true);
         lastUri = null;
         shareButton.setVisibility(View.GONE);
@@ -115,7 +146,7 @@ public class MainActivity extends Activity {
 
         new Thread(() -> {
             try {
-                UgoiraDownloader.Result r = UgoiraDownloader.download(getApplicationContext(), id, hq,
+                UgoiraDownloader.Result r = UgoiraDownloader.download(getApplicationContext(), id, hq, cookie,
                         (msg, percent) -> runOnUiThread(() -> {
                             statusText.setText(msg);
                             progressBar.setProgress(percent);
@@ -176,6 +207,7 @@ public class MainActivity extends Activity {
         downloadButton.setEnabled(!w);
         pasteButton.setEnabled(!w);
         hqCheck.setEnabled(!w);
+        loginButton.setEnabled(!w);
         downloadButton.setText(w ? "處理中…" : "下載 GIF");
         if (w) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

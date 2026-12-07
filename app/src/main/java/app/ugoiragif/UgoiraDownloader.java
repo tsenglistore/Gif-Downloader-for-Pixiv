@@ -51,11 +51,13 @@ public final class UgoiraDownloader {
 
     private UgoiraDownloader() {}
 
-    public static Result download(Context context, long id, boolean highQuality, Listener listener)
-            throws Exception {
+    /** cookie：登入後的 pixiv Cookie（未登入就傳空字串） */
+    public static Result download(Context context, long id, boolean highQuality, String cookie,
+                                  Listener listener) throws Exception {
+        boolean loggedIn = cookie != null && cookie.matches("(?s).*PHPSESSID=\\d+_.*");
         // 1. 作品基本資料（標題、是不是動圖）
         listener.onProgress("讀取作品資料…", 0);
-        JSONObject info = getJson("https://www.pixiv.net/ajax/illust/" + id + "?lang=zh_tw", id);
+        JSONObject info = getJson("https://www.pixiv.net/ajax/illust/" + id + "?lang=zh_tw", id, cookie, loggedIn);
         String title = info.optString("illustTitle", "");
         String author = info.optString("userName", "");
         int type = info.optInt("illustType", -1);
@@ -64,7 +66,7 @@ public final class UgoiraDownloader {
         }
 
         // 2. 動圖的影格資訊
-        JSONObject meta = getJson("https://www.pixiv.net/ajax/illust/" + id + "/ugoira_meta?lang=zh_tw", id);
+        JSONObject meta = getJson("https://www.pixiv.net/ajax/illust/" + id + "/ugoira_meta?lang=zh_tw", id, cookie, loggedIn);
         String zipUrl = highQuality ? meta.optString("originalSrc", "") : "";
         if (zipUrl.isEmpty()) zipUrl = meta.optString("src", "");
         if (zipUrl.isEmpty()) throw new UserFacingException("找不到動圖的檔案位置。");
@@ -87,18 +89,19 @@ public final class UgoiraDownloader {
 
     // ------------------------------------------------------------------ 網路
 
-    private static HttpURLConnection open(String url, String referer) throws IOException {
+    private static HttpURLConnection open(String url, String referer, String cookie) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
         c.setRequestProperty("User-Agent", UA);
         c.setRequestProperty("Referer", referer);
         c.setRequestProperty("Accept-Language", "zh-TW,zh;q=0.9,ja;q=0.8,en;q=0.7");
+        if (cookie != null && !cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);
         return c;
     }
 
-    private static JSONObject getJson(String url, long id) throws Exception {
-        HttpURLConnection c = open(url, "https://www.pixiv.net/artworks/" + id);
+    private static JSONObject getJson(String url, long id, String cookie, boolean loggedIn) throws Exception {
+        HttpURLConnection c = open(url, "https://www.pixiv.net/artworks/" + id, cookie);
         c.setRequestProperty("Accept", "application/json");
         try {
             int code = c.getResponseCode();
@@ -112,11 +115,13 @@ public final class UgoiraDownloader {
             }
             if (json.optBoolean("error", false) || code >= 400) {
                 String msg = json.optString("message", "");
-                if (code == 404) {
-                    throw new UserFacingException("找不到這個作品，可能已被刪除、設為非公開，或是需要登入才能看的 R-18 作品。");
+                String hint = loggedIn
+                        ? "\n\n如果是 R-18 作品：請到 pixiv 網頁版「設定 → 顯示設定 → 瀏覽限制」開啟 R-18（R-18G 要另外開）。"
+                        : "\n\n如果是 R-18 作品：請先按上面的「登入 pixiv」。";
+                if (code == 404 || code == 403) {
+                    throw new UserFacingException("找不到這個作品，或沒有權限瀏覽。" + hint);
                 }
-                throw new UserFacingException("pixiv 回傳錯誤：" + (msg.isEmpty() ? "HTTP " + code : msg)
-                        + "\n（R-18 作品需要登入，目前版本不支援）");
+                throw new UserFacingException("pixiv 回傳錯誤：" + (msg.isEmpty() ? "HTTP " + code : msg) + hint);
             }
             return json.getJSONObject("body");
         } finally {
@@ -125,7 +130,7 @@ public final class UgoiraDownloader {
     }
 
     private static void downloadFile(String url, File dest, Listener listener) throws Exception {
-        HttpURLConnection c = open(url, "https://www.pixiv.net/");
+        HttpURLConnection c = open(url, "https://www.pixiv.net/", null);
         try {
             int code = c.getResponseCode();
             if (code != 200) throw new UserFacingException("下載影格失敗（HTTP " + code + "）。");
