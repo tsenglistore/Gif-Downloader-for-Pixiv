@@ -65,7 +65,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="高畫質（原始尺寸，檔案大很多、比較慢）" />
+            android:text="高畫質（原始尺寸＋抖色減少色帶，檔案較大）" />
 
         <ProgressBar
             android:id="@+id/progress"

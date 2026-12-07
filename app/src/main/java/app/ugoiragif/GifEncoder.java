@@ -26,6 +26,8 @@ public final class GifEncoder {
     private final long[] histG = new long[32768];
     private final long[] histB = new long[32768];
     private final int[] bucketToIndex = new int[32768];
+    // 抖色用：每個顏色格子最接近的調色盤索引（-1 = 尚未計算）
+    private final int[] nearestCache = new int[32768];
 
     public GifEncoder(OutputStream out, int width, int height) throws IOException {
         if (width < 1 || height < 1 || width > 65535 || height > 65535) {
@@ -42,6 +44,11 @@ public final class GifEncoder {
 
     /** argb 長度必須是 width*height；delayMs 是這一格要停留的毫秒數 */
     public void addFrame(int[] argb, int delayMs) throws IOException {
+        addFrame(argb, delayMs, false);
+    }
+
+    /** dither = true 時使用 Floyd–Steinberg 抖色，減少漸層色帶 */
+    public void addFrame(int[] argb, int delayMs, boolean dither) throws IOException {
         if (finished) throw new IllegalStateException("已經 finish 了");
         int n = width * height;
         if (argb.length < n) throw new IllegalArgumentException("像素數量不足");
@@ -51,9 +58,11 @@ public final class GifEncoder {
         while ((1 << bits) < palette.length) bits++;
         int tableSize = 1 << bits;
 
-        byte[] indexed = new byte[n];
-        for (int i = 0; i < n; i++) {
-            indexed[i] = (byte) bucketToIndex[bucketOf(argb[i])];
+        byte[] indexed = dither ? ditherFrame(argb, palette) : new byte[n];
+        if (!dither) {
+            for (int i = 0; i < n; i++) {
+                indexed[i] = (byte) bucketToIndex[bucketOf(argb[i])];
+            }
         }
 
         // Graphic Control Extension（延遲時間，單位 1/100 秒）
@@ -220,6 +229,59 @@ public final class GifEncoder {
             if (b > bMax) bMax = b;
         }
         return new int[]{rMax - rMin, gMax - gMin, bMax - bMin};
+    }
+
+    // ---------------------------------------------------------------- 抖色（Floyd–Steinberg）
+
+    private byte[] ditherFrame(int[] argb, int[] palette) {
+        int w = width, h = height;
+        byte[] out = new byte[w * h];
+        Arrays.fill(nearestCache, -1);
+        // 誤差以 16 倍整數保存；cur = 這一列，next = 下一列（左右各多一格當緩衝）
+        int[] curR = new int[w + 2], curG = new int[w + 2], curB = new int[w + 2];
+        int[] nxtR = new int[w + 2], nxtG = new int[w + 2], nxtB = new int[w + 2];
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                int c = argb[row + x];
+                int r = clamp(((c >> 16) & 0xFF) + (curR[x + 1] >> 4));
+                int g = clamp(((c >> 8) & 0xFF) + (curG[x + 1] >> 4));
+                int b = clamp((c & 0xFF) + (curB[x + 1] >> 4));
+                int bucket = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
+                int idx = nearestCache[bucket];
+                if (idx < 0) {
+                    idx = nearest(palette, (r & 0xF8) | 4, (g & 0xF8) | 4, (b & 0xF8) | 4);
+                    nearestCache[bucket] = idx;
+                }
+                out[row + x] = (byte) idx;
+                int p = palette[idx];
+                int er = r - ((p >> 16) & 0xFF), eg = g - ((p >> 8) & 0xFF), eb = b - (p & 0xFF);
+                curR[x + 2] += er * 7; curG[x + 2] += eg * 7; curB[x + 2] += eb * 7;
+                nxtR[x] += er * 3;     nxtG[x] += eg * 3;     nxtB[x] += eb * 3;
+                nxtR[x + 1] += er * 5; nxtG[x + 1] += eg * 5; nxtB[x + 1] += eb * 5;
+                nxtR[x + 2] += er;     nxtG[x + 2] += eg;     nxtB[x + 2] += eb;
+            }
+            int[] t;
+            t = curR; curR = nxtR; nxtR = t; Arrays.fill(nxtR, 0);
+            t = curG; curG = nxtG; nxtG = t; Arrays.fill(nxtG, 0);
+            t = curB; curB = nxtB; nxtB = t; Arrays.fill(nxtB, 0);
+        }
+        return out;
+    }
+
+    private static int clamp(int v) {
+        return v < 0 ? 0 : (v > 255 ? 255 : v);
+    }
+
+    private static int nearest(int[] palette, int r, int g, int b) {
+        int best = 0, bestD = Integer.MAX_VALUE;
+        for (int i = 0; i < palette.length; i++) {
+            int p = palette[i];
+            int dr = r - ((p >> 16) & 0xFF), dg = g - ((p >> 8) & 0xFF), db = b - (p & 0xFF);
+            int d = dr * dr * 3 + dg * dg * 4 + db * db * 2;
+            if (d < bestD) { bestD = d; best = i; }
+        }
+        return best;
     }
 
     // ---------------------------------------------------------------- LZW

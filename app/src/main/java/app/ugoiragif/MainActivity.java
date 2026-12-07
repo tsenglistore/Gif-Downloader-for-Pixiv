@@ -244,8 +244,11 @@ public class MainActivity extends Activity {
     private void onDone(UgoiraDownloader.Result r) {
         setWorking(false);
         progressBar.setProgress(100);
-        showStatus("完成！已存到相簿「Pictures/Pixiv」\n" + r.fileName + "\n"
-                + r.frameCount + " 格・" + UgoiraDownloader.formatSize(r.bytes), false);
+        String detail = r.width + "×" + r.height + "・" + r.frameCount + " 格・"
+                + UgoiraDownloader.formatSize(r.bytes) + (r.highQuality ? "・高畫質" : "");
+        String note = r.highQuality && r.originalIsSmall
+                ? "\n（這個作品原圖不超過 600px，尺寸和一般相同，但有抖色處理減少色帶）" : "";
+        showStatus("完成！已存到相簿「Pictures/Pixiv」\n" + r.fileName + "\n" + detail + note, false);
         showPreview(r.uri);
     }
 

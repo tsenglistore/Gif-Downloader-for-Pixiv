@@ -37,12 +37,19 @@ public final class UgoiraDownloader {
         public final String fileName;
         public final int frameCount;
         public final long bytes;
+        public final int width;
+        public final int height;
+        /** 原圖本身就不超過 600px，高畫質和一般尺寸相同 */
+        public boolean originalIsSmall;
+        public boolean highQuality;
 
-        Result(Uri uri, String fileName, int frameCount, long bytes) {
+        Result(Uri uri, String fileName, int frameCount, long bytes, int width, int height) {
             this.uri = uri;
             this.fileName = fileName;
             this.frameCount = frameCount;
             this.bytes = bytes;
+            this.width = width;
+            this.height = height;
         }
     }
 
@@ -61,6 +68,8 @@ public final class UgoiraDownloader {
         String title = info.optString("illustTitle", "");
         String author = info.optString("userName", "");
         int type = info.optInt("illustType", -1);
+        int origW = info.optInt("width", 0);
+        int origH = info.optInt("height", 0);
         if (type != 2) {
             throw new UserFacingException("這個作品不是動圖（ugoira），是一般插畫或漫畫。");
         }
@@ -80,7 +89,10 @@ public final class UgoiraDownloader {
             downloadFile(zipUrl, zipFile, listener);
             // 4. 逐格解碼 → 編碼成 GIF → 寫進相簿
             String fileName = buildFileName(title, author, id);
-            return encodeToGallery(context, zipFile, frames, fileName, listener);
+            Result r = encodeToGallery(context, zipFile, frames, fileName, highQuality, listener);
+            r.highQuality = highQuality;
+            r.originalIsSmall = origW > 0 && origH > 0 && Math.max(origW, origH) <= 600;
+            return r;
         } finally {
             //noinspection ResultOfMethodCallIgnored
             zipFile.delete();
@@ -169,7 +181,7 @@ public final class UgoiraDownloader {
     // ------------------------------------------------------------------ 編碼與儲存
 
     private static Result encodeToGallery(Context context, File zipPath, JSONArray frames,
-                                          String fileName, Listener listener) throws Exception {
+                                          String fileName, boolean dither, Listener listener) throws Exception {
         ContentResolver resolver = context.getContentResolver();
         try (ZipFile zip = new ZipFile(zipPath)) {
             Bitmap first = decodeFrame(zip, frames.getJSONObject(0).getString("file"));
@@ -205,7 +217,7 @@ public final class UgoiraDownloader {
                         }
                         bmp.getPixels(pixels, 0, w, 0, 0, w, h);
                         bmp.recycle();
-                        encoder.addFrame(pixels, f.optInt("delay", 100));
+                        encoder.addFrame(pixels, f.optInt("delay", 100), dither);
                         listener.onProgress("轉成 GIF：第 " + (i + 1) + " / " + n + " 格",
                                 30 + (i + 1) * 70 / n);
                     }
@@ -225,7 +237,7 @@ public final class UgoiraDownloader {
                     }
                 }
             }
-            return new Result(uri, fileName, frames.length(), bytes);
+            return new Result(uri, fileName, frames.length(), bytes, w, h);
         }
     }
 
