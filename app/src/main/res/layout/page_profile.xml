@@ -114,8 +114,24 @@
 
         <LinearLayout android:id="@+id/row_folder" style="@style/Row">
             <ImageView style="@style/RowIcon" android:src="@drawable/ic_folder" />
-            <TextView style="@style/RowText" android:text="儲存位置" />
-            <TextView style="@style/RowValue" android:text="Pictures/Pixiv" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="儲存位置"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Pictures/Pixiv/作者/作品名_ID・點一下整理舊檔案"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout android:id="@+id/row_cloud" style="@style/Row">

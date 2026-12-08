@@ -188,6 +188,17 @@ public final class UgoiraDownloader {
         return w;
     }
 
+    /** 只查作者名與標題（整理舊檔案用）；失敗回傳 null */
+    static String[] fetchAuthorAndTitle(long id, String cookie) {
+        try {
+            JSONObject b = getJson("https://www.pixiv.net/ajax/illust/" + id + "?lang=zh_tw", id, cookie, false)
+                    .getJSONObject("body");
+            return new String[]{b.optString("userName", ""), b.optString("illustTitle", "")};
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     // ------------------------------------------------------------------ 網路
 
     static HttpURLConnection open(String url, String referer, String cookie) throws IOException {
@@ -326,7 +337,7 @@ public final class UgoiraDownloader {
             ContentValues values = new ContentValues();
             values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
             values.put(MediaStore.MediaColumns.MIME_TYPE, "image/gif");
-            values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Pixiv");
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, GalleryOrganizer.folderFor(work.userName, work.title, work.id));
             values.put(MediaStore.MediaColumns.IS_PENDING, 1);
             Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
             if (uri == null) throw new UserFacingException("無法在相簿建立檔案。");
@@ -431,7 +442,8 @@ public final class UgoiraDownloader {
                     ContentValues values = new ContentValues();
                     values.put(MediaStore.MediaColumns.DISPLAY_NAME, work.pageFileName(pg, hq));
                     values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Pixiv");
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                            GalleryOrganizer.folderFor(work.userName, work.title, work.id));
                     values.put(MediaStore.MediaColumns.IS_PENDING, 1);
                     Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
                     if (uri == null) throw new UserFacingException("無法在相簿建立檔案。");

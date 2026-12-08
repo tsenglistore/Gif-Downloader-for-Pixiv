@@ -185,6 +185,18 @@ final class HistoryStore {
         return loadFile(file(ctx));
     }
 
+    /** 這台手機上所有帳號（含未綁定）的紀錄，整理相簿資料夾時用 */
+    static synchronized List<Record> loadAllProfiles(Context ctx) {
+        List<Record> all = new ArrayList<>();
+        File[] files = ctx.getFilesDir().listFiles();
+        if (files == null) return all;
+        for (File f : files) {
+            String n = f.getName();
+            if (n.startsWith("history") && n.endsWith(".json")) all.addAll(loadFile(f));
+        }
+        return all;
+    }
+
     private static List<Record> loadFile(File f) {
         List<Record> list = new ArrayList<>();
         if (!f.exists()) return list;

@@ -1,6 +1,8 @@
 package app.ugoiragif;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.widget.Toast;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
@@ -88,10 +90,50 @@ public class MainActivity extends Activity {
         if (currentTab == TAB_HISTORY) historyPage.refresh();
         downloadPage.onResume();
         CloudBackup.syncIfStale(this, 30);
+        // 更新到依「作者／作品」分資料夾的版本後，自動整理一次舊檔案
+        if (!prefs().getBoolean("organized_v1", false) && !organizing) runOrganize(false);
+    }
+
+    // ------------------------------------------------------------------ 整理相簿資料夾
+
+    private boolean organizing;
+
+    void runOrganize(boolean manual) {
+        if (organizing) return;
+        organizing = true;
+        if (manual) Toast.makeText(this, "整理中…", Toast.LENGTH_SHORT).show();
+        GalleryOrganizer.organize(this, (moved, need, failed) -> {
+            organizing = false;
+            prefs().edit().putBoolean("organized_v1", true).apply();
+            if (need > 0 && GalleryOrganizer.canAskPermission()) {
+                new AlertDialog.Builder(this)
+                        .setTitle("整理相簿資料夾")
+                        .setMessage((moved > 0 ? "已把 " + moved + " 個檔案搬到「作者／作品」資料夾。\n\n" : "")
+                                + "還有 " + need + " 個檔案是之前（例如重裝 App 前）存的，Android 需要你同意，App 才能搬移它們。")
+                        .setNegativeButton("之後再說", (d, w) -> Toast.makeText(this,
+                                "之後可以在「個人首頁 → 儲存位置」再整理", Toast.LENGTH_LONG).show())
+                        .setPositiveButton("同意搬移", (d, w) -> GalleryOrganizer.askPermission(this))
+                        .show();
+                return;
+            }
+            String msg;
+            if (moved > 0) msg = "已把 " + moved + " 個檔案整理到「作者／作品」資料夾";
+            else if (manual) msg = "沒有需要整理的檔案";
+            else msg = null;
+            if (failed > 0) msg = (msg == null ? "" : msg + "，") + failed + " 個檔案無法搬移";
+            if (need > 0) msg = (msg == null ? "" : msg + "，") + need + " 個檔案需要到相簿手動搬移";
+            if (msg != null) Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+        });
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (GalleryOrganizer.handleActivityResult(this, requestCode, resultCode, data, (moved, need, failed) -> {
+            String msg = resultCode == RESULT_OK
+                    ? "已把 " + moved + " 個檔案整理到「作者／作品」資料夾" + (failed > 0 ? "，" + failed + " 個無法搬移" : "")
+                    : "已取消，之後可以在「個人首頁 → 儲存位置」再整理";
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+        })) return;
         if (!CloudBackup.handleActivityResult(this, requestCode, resultCode, data)) {
             super.onActivityResult(requestCode, resultCode, data);
         }

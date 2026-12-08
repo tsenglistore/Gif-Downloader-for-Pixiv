@@ -52,8 +52,13 @@ final class ProfilePage {
         defaultHq.setOnCheckedChangeListener((v, checked) -> a.prefs().edit().putBoolean("hq", checked).apply());
         a.findViewById(R.id.row_default_hq).setOnClickListener(v -> defaultHq.toggle());
 
-        a.findViewById(R.id.row_folder).setOnClickListener(v ->
-                Toast.makeText(a, "GIF 會存在手機相簿的「Pictures/Pixiv」資料夾", Toast.LENGTH_SHORT).show());
+        a.findViewById(R.id.row_folder).setOnClickListener(v -> new AlertDialog.Builder(a)
+                .setTitle("儲存位置")
+                .setMessage("GIF 和圖片會依作者、作品分資料夾存進手機相簿：\n\nPictures/Pixiv/作者名/作品名_ID/\n\n"
+                        + "要把之前存在其他位置的舊檔案，也搬進對應的資料夾嗎？")
+                .setNegativeButton("關閉", null)
+                .setPositiveButton("整理舊檔案", (d, w) -> a.runOrganize(true))
+                .show());
         a.findViewById(R.id.row_clear_history).setOnClickListener(v -> confirmClearHistory());
         a.findViewById(R.id.row_version).setOnClickListener(v ->
                 Toast.makeText(a, "動圖轉 GIF v" + a.versionName(), Toast.LENGTH_SHORT).show());

@@ -390,7 +390,8 @@ final class DownloadPage {
                         + UgoiraDownloader.formatSize(r.bytes) + (hq ? "・高畫質" : "");
                 String note = hq && w.originalIsSmall()
                         ? "\n這個作品原圖不超過 600px，尺寸和一般相同，但有抖色處理減少色帶。" : "";
-                a.runOnUiThread(() -> onDone("✓ 已存到相簿「Pictures/Pixiv」\n" + detail + note, "再存一次"));
+                String where = GalleryOrganizer.folderFor(w.userName, w.title, w.id).replaceFirst("^Pictures/", "");
+                a.runOnUiThread(() -> onDone("✓ 已存到相簿「" + where + "」\n" + detail + note, "再存一次"));
             } catch (Throwable e) {
                 String msg = describe(e);
                 a.runOnUiThread(() -> onFailed(msg, "下載 GIF"));
@@ -455,7 +456,8 @@ final class DownloadPage {
             String err = error;
             a.runOnUiThread(() -> {
                 if (err == null) {
-                    onDone("✓ 已存 " + n + " 張到相簿「Pictures/Pixiv」\n" + detail, "再存一次");
+                    String where = GalleryOrganizer.folderFor(w.userName, w.title, w.id).replaceFirst("^Pictures/", "");
+                    onDone("✓ 已存 " + n + " 張到相簿「" + where + "」\n" + detail, "再存一次");
                 } else {
                     onFailed("已存 " + n + " / " + selected.size() + " 張，其餘失敗：" + err, "再試一次");
                 }
