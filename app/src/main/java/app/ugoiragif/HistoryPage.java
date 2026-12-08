@@ -93,102 +93,191 @@ final class HistoryPage {
     }
 
     private void showGif(HistoryStore.Record r) {
-        Dialog d = new Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-        ImageView iv = new ImageView(a);
-        iv.setBackgroundColor(0xFF000000);
-        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        iv.setContentDescription("GIF 預覽，點一下關閉");
-        iv.setOnClickListener(v -> d.dismiss());
+        Drawable drawable;
         try {
-            Drawable drawable = ImageDecoder.decodeDrawable(
+            drawable = ImageDecoder.decodeDrawable(
                     ImageDecoder.createSource(a.getContentResolver(), Uri.parse(r.uri)));
-            iv.setImageDrawable(drawable);
-            if (drawable instanceof AnimatedImageDrawable) ((AnimatedImageDrawable) drawable).start();
         } catch (Exception e) {
             askRemoveMissing(r);
             return;
         }
-        d.setContentView(iv);
-        d.show();
+        Viewer v = new Viewer();
+        ZoomImageView iv = new ZoomImageView(a);
+        iv.setContentDescription("GIF 預覽，兩指縮放、點兩下放大");
+        v.root.addView(iv, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        iv.setContent(drawable, null); // GIF 本身就是原始尺寸，不需要另外載入清晰版
+        if (drawable instanceof AnimatedImageDrawable) ((AnimatedImageDrawable) drawable).start();
+        v.counter.setVisibility(View.GONE);
+        v.show();
     }
 
-    /** 全螢幕左右滑動看存好的圖片 */
+    /** 全螢幕預覽的外框：黑底、右上角 ✕、底部頁碼；會避開狀態列與導覽列 */
+    private final class Viewer {
+        final Dialog dialog = new Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        final FrameLayout root = new FrameLayout(a);
+        final TextView counter = new TextView(a);
+
+        Viewer() {
+            float dp = a.getResources().getDisplayMetrics().density;
+            root.setBackgroundColor(0xFF000000);
+
+            counter.setTextColor(0xFFFFFFFF);
+            counter.setTextSize(14);
+            counter.setBackgroundResource(R.drawable.bg_counter);
+            int pad = Math.round(10 * dp);
+            counter.setPadding(pad + pad / 2, pad / 3, pad + pad / 2, pad / 3);
+            FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            root.addView(counter, clp);
+
+            android.widget.ImageButton close = new android.widget.ImageButton(a);
+            close.setImageResource(R.drawable.ic_close);
+            close.setImageTintList(android.content.res.ColorStateList.valueOf(0xFFFFFFFF));
+            close.setBackgroundResource(R.drawable.bg_round_dark);
+            close.setContentDescription("關閉");
+            close.setOnClickListener(x -> dialog.dismiss());
+            int size = Math.round(44 * dp);
+            FrameLayout.LayoutParams xlp = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.END);
+            root.addView(close, xlp);
+
+            // 全螢幕會畫到狀態列與導覽列下面：✕ 往下、頁碼往上避開
+            int gap = Math.round(12 * dp);
+            root.setOnApplyWindowInsetsListener((view, insets) -> {
+                int top, bottom;
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    android.graphics.Insets b = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                            | android.view.WindowInsets.Type.displayCutout());
+                    top = b.top;
+                    bottom = b.bottom;
+                } else {
+                    top = insets.getSystemWindowInsetTop();
+                    bottom = insets.getSystemWindowInsetBottom();
+                }
+                FrameLayout.LayoutParams p1 = (FrameLayout.LayoutParams) close.getLayoutParams();
+                p1.topMargin = top + gap;
+                p1.rightMargin = gap;
+                close.setLayoutParams(p1);
+                FrameLayout.LayoutParams p2 = (FrameLayout.LayoutParams) counter.getLayoutParams();
+                p2.bottomMargin = bottom + gap + gap / 2;
+                counter.setLayoutParams(p2);
+                return insets;
+            });
+        }
+
+        void show() {
+            dialog.setContentView(root);
+            dialog.setCancelable(true); // 返回鍵關閉
+            dialog.show();
+        }
+    }
+
+    /** 全螢幕左右滑動看存好的圖片，每張都能縮放 */
     private void showImagesViewer(HistoryStore.Record r, int start) {
-        Dialog d = new Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-        FrameLayout root = new FrameLayout(a);
-        root.setBackgroundColor(0xFF000000);
+        Viewer v = new Viewer();
         ViewPager2 pager = new ViewPager2(a);
-        root.addView(pager, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        v.root.addView(pager, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        TextView counter = new TextView(a);
-        counter.setTextColor(0xFFFFFFFF);
-        counter.setTextSize(14);
-        counter.setBackgroundResource(R.drawable.bg_counter);
-        int pad = Math.round(10 * a.getResources().getDisplayMetrics().density);
-        counter.setPadding(pad + pad / 2, pad / 3, pad + pad / 2, pad / 3);
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        clp.bottomMargin = pad * 4;
-        root.addView(counter, clp);
-        // 全螢幕會畫到手機底部導覽列下面：頁碼放在導覽列上方
-        int gap = Math.round(16 * a.getResources().getDisplayMetrics().density);
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            int bottom;
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
-                bottom = insets.getInsets(android.view.WindowInsets.Type.systemBars()
-                        | android.view.WindowInsets.Type.displayCutout()).bottom;
-            } else {
-                bottom = insets.getSystemWindowInsetBottom();
-            }
-            FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) counter.getLayoutParams();
-            p.bottomMargin = bottom + gap;
-            counter.setLayoutParams(p);
-            return insets;
-        });
 
         int n = r.pageCount();
-        int maxSize = Math.max(a.getResources().getDisplayMetrics().widthPixels,
-                a.getResources().getDisplayMetrics().heightPixels);
-        pager.setAdapter(new PagesAdapter(n, (image, loading, pos) -> {
-            image.setImageDrawable(null);
-            image.setTag(pos);
-            loading.setVisibility(View.VISIBLE);
-            Uri uri = Uri.parse(r.uriAt(pos));
-            decoder.execute(() -> {
-                Bitmap bmp = null;
-                try {
-                    bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(a.getContentResolver(), uri),
-                            (dec, info, src) -> {
-                                int longSide = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
-                                if (longSide > maxSize) {
-                                    float s = (float) maxSize / longSide;
-                                    dec.setTargetSize(Math.max(1, Math.round(info.getSize().getWidth() * s)),
-                                            Math.max(1, Math.round(info.getSize().getHeight() * s)));
-                                }
-                            });
-                } catch (Exception ignored) {
-                }
-                Bitmap result = bmp;
-                image.post(() -> {
-                    if (Integer.valueOf(pos).equals(image.getTag())) {
+        android.util.DisplayMetrics dm = a.getResources().getDisplayMetrics();
+        int screenSize = Math.max(dm.widthPixels, dm.heightPixels);
+        List<ZoomImageView> views = new ArrayList<>();
+        pager.setAdapter(new androidx.recyclerview.widget.RecyclerView.Adapter<androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
+            @Override
+            public androidx.recyclerview.widget.RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int type) {
+                FrameLayout page = new FrameLayout(a);
+                page.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+                ZoomImageView iv = new ZoomImageView(a);
+                iv.setContentDescription("圖片，兩指縮放、點兩下放大");
+                page.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+                android.widget.ProgressBar loading = new android.widget.ProgressBar(a);
+                loading.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(a.getColor(R.color.accent)));
+                int s = Math.round(40 * dm.density);
+                page.addView(loading, new FrameLayout.LayoutParams(s, s, Gravity.CENTER));
+                views.add(iv);
+                return new androidx.recyclerview.widget.RecyclerView.ViewHolder(page) { };
+            }
+
+            @Override
+            public void onBindViewHolder(androidx.recyclerview.widget.RecyclerView.ViewHolder h, int pos) {
+                FrameLayout page = (FrameLayout) h.itemView;
+                ZoomImageView iv = (ZoomImageView) page.getChildAt(0);
+                View loading = page.getChildAt(1);
+                iv.setContent(null, null);
+                iv.setTag(pos);
+                loading.setVisibility(View.VISIBLE);
+                Uri uri = Uri.parse(r.uriAt(pos));
+                decoder.execute(() -> {
+                    Bitmap bmp = decodeUri(uri, screenSize, 0);
+                    iv.post(() -> {
+                        if (!Integer.valueOf(pos).equals(iv.getTag())) return;
                         loading.setVisibility(View.GONE);
-                        if (result != null) image.setImageBitmap(result);
-                        else Toast.makeText(a, "第 " + (pos + 1) + " 張讀取失敗，可能已從相簿刪除", Toast.LENGTH_SHORT).show();
-                    }
+                        if (bmp == null) {
+                            Toast.makeText(a, "第 " + (pos + 1) + " 張讀取失敗，可能已從相簿刪除", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        // 放大時改載入清晰版（接近原圖，但限制像素數避免記憶體不足）
+                        iv.setContent(new android.graphics.drawable.BitmapDrawable(a.getResources(), bmp), view -> {
+                            loading.setVisibility(View.VISIBLE);
+                            decoder.execute(() -> {
+                                Bitmap hd = decodeUri(uri, 6000, 16_000_000);
+                                view.post(() -> {
+                                    loading.setVisibility(View.GONE);
+                                    if (hd != null && Integer.valueOf(pos).equals(view.getTag())) {
+                                        view.setHighRes(new android.graphics.drawable.BitmapDrawable(a.getResources(), hd));
+                                    }
+                                });
+                            });
+                        });
+                    });
                 });
-            });
-        }, null, null, pos -> d.dismiss()));
+            }
+
+            @Override
+            public int getItemCount() {
+                return n;
+            }
+        });
+        pager.setOffscreenPageLimit(1);
         pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
             @Override
             public void onPageSelected(int position) {
-                counter.setText((position + 1) + " / " + n);
+                v.counter.setText((position + 1) + " / " + n);
+                // 換頁時把其他頁還原，並釋放清晰版的記憶體
+                for (ZoomImageView z : views) {
+                    if (!Integer.valueOf(position).equals(z.getTag())) z.resetZoom();
+                }
             }
         });
-        counter.setVisibility(n > 1 ? View.VISIBLE : View.GONE);
-        counter.setText((start + 1) + " / " + n);
+        v.counter.setVisibility(n > 1 ? View.VISIBLE : View.GONE);
+        v.counter.setText((start + 1) + " / " + n);
         pager.setCurrentItem(start, false);
-        d.setContentView(root);
-        d.show();
+        v.show();
+    }
+
+    /**
+     * 解碼相簿裡的圖片：長邊不超過 maxSide；maxPixels > 0 時總像素也不超過它。
+     * 失敗回傳 null。
+     */
+    private Bitmap decodeUri(Uri uri, int maxSide, int maxPixels) {
+        try {
+            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(a.getContentResolver(), uri),
+                    (dec, info, src) -> {
+                        int w = info.getSize().getWidth(), h = info.getSize().getHeight();
+                        float s = 1f;
+                        int longSide = Math.max(w, h);
+                        if (longSide > maxSide) s = (float) maxSide / longSide;
+                        if (maxPixels > 0 && (long) w * h * s * s > maxPixels) {
+                            s = (float) Math.sqrt((double) maxPixels / ((double) w * h));
+                        }
+                        if (s < 1f) dec.setTargetSize(Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s)));
+                    });
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     static final int REQ_PHOTOS = 4301;
