@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
     private final Runnable historyRefresher = () -> {
         if (seenFinished != DownloadQueue.finishedCount) {
             seenFinished = DownloadQueue.finishedCount;
-            if (currentTab == TAB_HISTORY) historyPage.refresh();
+            if (this.currentTab == TAB_HISTORY) this.historyPage.refresh();
         }
     };
     private HistoryPage historyPage;
