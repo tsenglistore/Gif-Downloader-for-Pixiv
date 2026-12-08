@@ -33,6 +33,8 @@ final class HistoryStore {
         String avatarPath = "";
         /** "ugoira"（動圖 GIF）、"illust"（插畫）、"manga"（漫畫） */
         String type = "ugoira";
+        /** 存檔時的角色資料夾；null = 舊紀錄沒有這個資訊，"" = 直接放作者資料夾 */
+        String character;
         /** 插畫／漫畫：每一張存進相簿的檔案、對應 pixiv 的頁碼（p0、p1…）與縮圖 */
         List<String> uris = new ArrayList<>();
         List<Integer> pageNums = new ArrayList<>();
@@ -90,6 +92,7 @@ final class HistoryStore {
             o.put("thumb", thumbPath);
             o.put("avatar", avatarPath);
             o.put("type", type);
+            if (character != null) o.put("character", character);
             if (isIllust()) {
                 o.put("uris", new JSONArray(uris));
                 o.put("pageNums", new JSONArray(pageNums));
@@ -116,6 +119,7 @@ final class HistoryStore {
             r.thumbPath = o.optString("thumb", "");
             r.avatarPath = o.optString("avatar", "");
             r.type = o.optString("type", "ugoira");
+            r.character = o.has("character") ? o.optString("character", "") : null;
             JSONArray u = o.optJSONArray("uris");
             JSONArray pn = o.optJSONArray("pageNums");
             JSONArray pt = o.optJSONArray("pageThumbs");

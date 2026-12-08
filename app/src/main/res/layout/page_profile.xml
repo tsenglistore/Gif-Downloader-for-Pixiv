@@ -128,7 +128,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Pictures/Pixiv/作者/作品名_ID・點一下整理舊檔案"
+                    android:text="Pictures/Pixiv/作者/角色・點一下整理舊檔案"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>

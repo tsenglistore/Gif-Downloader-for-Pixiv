@@ -54,8 +54,9 @@ final class ProfilePage {
 
         a.findViewById(R.id.row_folder).setOnClickListener(v -> new AlertDialog.Builder(a)
                 .setTitle("儲存位置")
-                .setMessage("GIF 和圖片會依作者、作品分資料夾存進手機相簿：\n\nPictures/Pixiv/作者名/作品名_ID/\n\n"
-                        + "要把之前存在其他位置的舊檔案，也搬進對應的資料夾嗎？")
+                .setMessage("GIF 和圖片會依作者、角色分資料夾存進手機相簿：\n\nPictures/Pixiv/作者名/角色名/\n\n"
+                        + "角色是依 pixiv 標籤自動判斷，下載時可以在作品卡片上改；沒有角色就直接放作者資料夾。\n\n"
+                        + "要把舊檔案也重新整理到對應的資料夾嗎？（需要連網向 pixiv 查詢標籤，作品多時會花一點時間）")
                 .setNegativeButton("關閉", null)
                 .setPositiveButton("整理舊檔案", (d, w) -> a.runOrganize(true))
                 .show());

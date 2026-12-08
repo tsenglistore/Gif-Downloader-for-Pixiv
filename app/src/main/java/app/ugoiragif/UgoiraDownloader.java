@@ -68,6 +68,9 @@ public final class UgoiraDownloader {
         /** 0 = 插畫、1 = 漫畫、2 = 動圖 */
         public int illustType = 2;
         public java.util.List<PageInfo> pages = new java.util.ArrayList<>();
+        public java.util.List<CharacterGuesser.Tag> tags = new java.util.ArrayList<>();
+        /** 存檔用的角色資料夾；null 或空字串 = 直接放作者資料夾 */
+        public String character;
 
         public boolean isUgoira() { return illustType == 2; }
 
@@ -143,6 +146,7 @@ public final class UgoiraDownloader {
         w.width = info.optInt("width", 0);
         w.height = info.optInt("height", 0);
         w.xRestrict = info.optInt("xRestrict", 0);
+        w.tags = parseTags(info);
 
         if (type == 2) {
             JSONObject meta = getJson("https://www.pixiv.net/ajax/illust/" + id + "/ugoira_meta?lang=zh_tw",
@@ -188,12 +192,31 @@ public final class UgoiraDownloader {
         return w;
     }
 
-    /** 只查作者名與標題（整理舊檔案用）；失敗回傳 null */
-    static String[] fetchAuthorAndTitle(long id, String cookie) {
+    static java.util.List<CharacterGuesser.Tag> parseTags(JSONObject info) {
+        java.util.List<CharacterGuesser.Tag> list = new java.util.ArrayList<>();
+        JSONObject tagsObj = info.optJSONObject("tags");
+        JSONArray arr = tagsObj == null ? null : tagsObj.optJSONArray("tags");
+        if (arr == null) return list;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject t = arr.optJSONObject(i);
+            if (t == null) continue;
+            JSONObject tr = t.optJSONObject("translation");
+            list.add(new CharacterGuesser.Tag(t.optString("tag", ""), tr == null ? "" : tr.optString("en", "")));
+        }
+        return list;
+    }
+
+    /** 只查作者名、標題與標籤（整理舊檔案用）；失敗回傳 null */
+    static WorkInfo fetchBasicInfo(long id, String cookie) {
         try {
             JSONObject b = getJson("https://www.pixiv.net/ajax/illust/" + id + "?lang=zh_tw", id, cookie, false)
                     .getJSONObject("body");
-            return new String[]{b.optString("userName", ""), b.optString("illustTitle", "")};
+            WorkInfo w = new WorkInfo();
+            w.id = id;
+            w.userName = b.optString("userName", "");
+            w.title = b.optString("illustTitle", "");
+            w.tags = parseTags(b);
+            return w;
         } catch (Exception e) {
             return null;
         }
@@ -337,7 +360,7 @@ public final class UgoiraDownloader {
             ContentValues values = new ContentValues();
             values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
             values.put(MediaStore.MediaColumns.MIME_TYPE, "image/gif");
-            values.put(MediaStore.MediaColumns.RELATIVE_PATH, GalleryOrganizer.folderFor(work.userName, work.title, work.id));
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, GalleryOrganizer.folderFor(work.userName, work.character));
             values.put(MediaStore.MediaColumns.IS_PENDING, 1);
             Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
             if (uri == null) throw new UserFacingException("無法在相簿建立檔案。");
@@ -443,7 +466,7 @@ public final class UgoiraDownloader {
                     values.put(MediaStore.MediaColumns.DISPLAY_NAME, work.pageFileName(pg, hq));
                     values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
                     values.put(MediaStore.MediaColumns.RELATIVE_PATH,
-                            GalleryOrganizer.folderFor(work.userName, work.title, work.id));
+                            GalleryOrganizer.folderFor(work.userName, work.character));
                     values.put(MediaStore.MediaColumns.IS_PENDING, 1);
                     Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
                     if (uri == null) throw new UserFacingException("無法在相簿建立檔案。");

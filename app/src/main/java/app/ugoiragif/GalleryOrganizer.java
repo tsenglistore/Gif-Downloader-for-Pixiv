@@ -23,8 +23,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 相簿資料夾規則：Pictures/Pixiv/作者名/作品名_ID/檔案
- * 也負責把舊版存在 Pictures/Pixiv/ 底下的檔案搬到新資料夾。
+ * 相簿資料夾規則：Pictures/Pixiv/作者名/角色名/檔案（沒有角色就放 Pictures/Pixiv/作者名/）
+ * 也負責把舊檔案（Pictures/Pixiv/ 底下任何位置）搬到新資料夾。
  */
 final class GalleryOrganizer {
 
@@ -46,9 +46,10 @@ final class GalleryOrganizer {
 
     // ------------------------------------------------------------------ 資料夾規則
 
-    /** 例：Pictures/Pixiv/当麻ゆう/ランダムプレイとロビン_152871343/ */
-    static String folderFor(String author, String title, long id) {
-        return ROOT + clean(author, "未知作者") + "/" + clean(title, "無標題") + "_" + id + "/";
+    /** 例：Pictures/Pixiv/Sa-fu/日野森雫/；沒有角色：Pictures/Pixiv/Sa-fu/ */
+    static String folderFor(String author, String character) {
+        String c = clean(character, "");
+        return ROOT + clean(author, "未知作者") + "/" + (c.isEmpty() ? "" : c + "/");
     }
 
     /** 去掉資料夾名稱不能用的字元 */
@@ -68,34 +69,42 @@ final class GalleryOrganizer {
         new Thread(() -> {
             int moved = 0, failed = 0;
             Map<String, String> targets = new LinkedHashMap<>();
+            Map<String, String> oldFolders = new HashMap<>();   // uri → 目前資料夾（之後清空舊資料夾用）
+
+            // 每個作品只算一次資料夾：紀錄裡有角色就用紀錄的，否則向 pixiv 查標籤來猜
+            Map<Long, String> folderById = new HashMap<>();
+            Map<Long, HistoryStore.Record> recordById = new HashMap<>();
+            List<HistoryStore.Record> records = HistoryStore.loadAllProfiles(ctx);
+            for (HistoryStore.Record r : records) {
+                HistoryStore.Record prev = recordById.get(r.id);
+                if (prev == null || (prev.character == null && r.character != null)) recordById.put(r.id, r);
+            }
 
             // 1. 下載紀錄裡的檔案（所有 Google 帳號的紀錄都算）
-            for (HistoryStore.Record r : HistoryStore.loadAllProfiles(ctx)) {
-                String folder = folderFor(r.userName, r.title, r.id);
+            for (HistoryStore.Record r : records) {
+                String folder = folderForWork(ctx, r.id, recordById.get(r.id), cookie, folderById);
+                if (folder == null) continue;
                 for (int i = 0; i < r.pageCount(); i++) {
                     String u = r.uriAt(i);
                     if (u != null && !u.isEmpty()) targets.put(u, folder);
                 }
             }
 
-            // 2. 還在 Pictures/Pixiv/ 根目錄、但不在紀錄裡的檔案：從檔名找作品 ID，向 pixiv 查作者與標題
+            // 2. Pictures/Pixiv/ 底下（任何一層）不在紀錄裡的檔案：從檔名找作品 ID
             ContentResolver resolver = ctx.getContentResolver();
-            Map<Long, String> folderById = new HashMap<>();
             try (Cursor c = resolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME},
-                    MediaStore.MediaColumns.RELATIVE_PATH + "=?", new String[]{ROOT}, null)) {
+                    new String[]{MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
+                            MediaStore.MediaColumns.RELATIVE_PATH},
+                    MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?", new String[]{ROOT + "%"}, null)) {
                 while (c != null && c.moveToNext()) {
                     String uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                             c.getLong(0)).toString();
+                    oldFolders.put(uri, c.getString(2));
                     if (targets.containsKey(uri)) continue;
                     Matcher m = ID_IN_NAME.matcher(c.getString(1) == null ? "" : c.getString(1));
                     if (!m.find()) continue;
                     long id = Long.parseLong(m.group(1));
-                    if (!folderById.containsKey(id)) {
-                        String[] info = UgoiraDownloader.fetchAuthorAndTitle(id, cookie);
-                        folderById.put(id, info == null ? null : folderFor(info[0], info[1], id));
-                    }
-                    String folder = folderById.get(id);
+                    String folder = folderForWork(ctx, id, recordById.get(id), cookie, folderById);
                     if (folder != null) targets.put(uri, folder);
                 }
             } catch (Exception ignored) {
@@ -113,9 +122,48 @@ final class GalleryOrganizer {
                 pending.clear();
                 for (String u : needPermission) pending.put(u, targets.get(u));
             }
+            removeEmptyFolders(new java.util.HashSet<>(oldFolders.values()));
             int m = moved, f = failed, p = needPermission.size();
             main.post(() -> cb.onResult(m, p, f));
         }, "organize-gallery").start();
+    }
+
+    /** 算出這個作品該放的資料夾；查不到作品資訊又沒有紀錄時回傳 null（不搬） */
+    private static String folderForWork(Context ctx, long id, HistoryStore.Record rec, String cookie,
+                                        Map<Long, String> cache) {
+        if (cache.containsKey(id)) return cache.get(id);
+        String folder = null;
+        if (rec != null && rec.character != null) {
+            // 下載時就決定好的角色（包含選了「不分角色」）
+            folder = folderFor(rec.userName, rec.character);
+        } else {
+            UgoiraDownloader.WorkInfo w = UgoiraDownloader.fetchBasicInfo(id, cookie);
+            if (w != null) {
+                folder = folderFor(w.userName, CharacterFolders.guess(ctx, w.tags, cookie));
+            } else if (rec != null) {
+                folder = folderFor(rec.userName, null); // 作品已刪除或查不到：至少放進作者資料夾
+            }
+        }
+        cache.put(id, folder);
+        return folder;
+    }
+
+    /** 盡量刪掉搬空的舊資料夾（Pixiv 資料夾本身保留）；刪不掉就算了 */
+    private static void removeEmptyFolders(java.util.Set<String> relativePaths) {
+        java.io.File base = android.os.Environment.getExternalStorageDirectory();
+        java.util.List<String> paths = new ArrayList<>(relativePaths);
+        // 先刪比較深的資料夾
+        paths.sort((x, y) -> Integer.compare(y.length(), x.length()));
+        for (String rel : paths) {
+            if (rel == null || !rel.startsWith(ROOT) || rel.equals(ROOT)) continue;
+            String p = rel;
+            while (p.startsWith(ROOT) && !p.equals(ROOT)) {
+                java.io.File dir = new java.io.File(base, p);
+                String[] children = dir.list();
+                if (children == null || children.length > 0 || !dir.delete()) break;
+                p = p.substring(0, p.lastIndexOf('/', p.length() - 2) + 1); // 往上一層
+            }
+        }
     }
 
     private static final int MOVED = 0, ALREADY = 1, NEED_PERMISSION = 2, FAILED = 3, MISSING = 4;
