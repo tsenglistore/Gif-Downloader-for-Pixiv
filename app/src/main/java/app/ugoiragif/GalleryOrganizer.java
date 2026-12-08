@@ -23,7 +23,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 相簿資料夾規則：Pictures/Pixiv/作者名/角色名/檔案（沒有角色就放 Pictures/Pixiv/作者名/）
+ * 相簿資料夾規則：Pictures/Pixiv/作者名/檔案（同一位作者的作品放在一起）
  * 也負責把舊檔案（Pictures/Pixiv/ 底下任何位置）搬到新資料夾。
  */
 final class GalleryOrganizer {
@@ -46,10 +46,9 @@ final class GalleryOrganizer {
 
     // ------------------------------------------------------------------ 資料夾規則
 
-    /** 例：Pictures/Pixiv/Sa-fu/日野森雫/；沒有角色：Pictures/Pixiv/Sa-fu/ */
-    static String folderFor(String author, String character) {
-        String c = clean(character, "");
-        return ROOT + clean(author, "未知作者") + "/" + (c.isEmpty() ? "" : c + "/");
+    /** 例：Pictures/Pixiv/Sa-fu/ */
+    static String folderFor(String author) {
+        return ROOT + clean(author, "未知作者") + "/";
     }
 
     /** 去掉資料夾名稱不能用的字元 */
@@ -71,13 +70,13 @@ final class GalleryOrganizer {
             Map<String, String> targets = new LinkedHashMap<>();
             Map<String, String> oldFolders = new HashMap<>();   // uri → 目前資料夾（之後清空舊資料夾用）
 
-            // 每個作品只算一次資料夾：紀錄裡有角色就用紀錄的，否則向 pixiv 查標籤來猜
+            // 每個作品只算一次資料夾：紀錄裡有作者名就直接用，否則向 pixiv 查作者名
             Map<Long, String> folderById = new HashMap<>();
             Map<Long, HistoryStore.Record> recordById = new HashMap<>();
             List<HistoryStore.Record> records = HistoryStore.loadAllProfiles(ctx);
             for (HistoryStore.Record r : records) {
                 HistoryStore.Record prev = recordById.get(r.id);
-                if (prev == null || (prev.character == null && r.character != null)) recordById.put(r.id, r);
+                if (prev == null || (prev.userName.isEmpty() && !r.userName.isEmpty())) recordById.put(r.id, r);
             }
 
             // 1. 下載紀錄裡的檔案（所有 Google 帳號的紀錄都算）
@@ -133,16 +132,11 @@ final class GalleryOrganizer {
                                         Map<Long, String> cache) {
         if (cache.containsKey(id)) return cache.get(id);
         String folder = null;
-        if (rec != null && rec.character != null) {
-            // 下載時就決定好的角色（包含選了「不分角色」）
-            folder = folderFor(rec.userName, rec.character);
+        if (rec != null && rec.userName != null && !rec.userName.isEmpty()) {
+            folder = folderFor(rec.userName);
         } else {
             UgoiraDownloader.WorkInfo w = UgoiraDownloader.fetchBasicInfo(id, cookie);
-            if (w != null) {
-                folder = folderFor(w.userName, CharacterFolders.guess(ctx, w.tags, cookie));
-            } else if (rec != null) {
-                folder = folderFor(rec.userName, null); // 作品已刪除或查不到：至少放進作者資料夾
-            }
+            if (w != null) folder = folderFor(w.userName);
         }
         cache.put(id, folder);
         return folder;

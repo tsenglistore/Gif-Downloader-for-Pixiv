@@ -255,50 +255,6 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
-            <!-- 角色資料夾：自動猜，點標籤可以改 -->
-            <LinearLayout
-                android:id="@+id/character_row"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingTop="12dp"
-                android:visibility="gone">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
-                    android:text="角色資料夾（點標籤可以更改）"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp" />
-
-                <HorizontalScrollView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingTop="6dp"
-                    android:scrollbars="none">
-
-                    <LinearLayout
-                        android:id="@+id/character_chips"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp" />
-                </HorizontalScrollView>
-
-                <TextView
-                    android:id="@+id/character_path"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingStart="16dp"
-                    android:paddingTop="6dp"
-                    android:paddingEnd="16dp"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
             <LinearLayout
                 android:id="@+id/hq_row"
                 style="@style/Row"

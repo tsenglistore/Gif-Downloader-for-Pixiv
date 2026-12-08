@@ -51,13 +51,6 @@ final class DownloadPage {
     private final TextView hqDesc;
     private final ProgressBar progress;
     private final TextView status;
-    private final View characterRow;
-    private final android.widget.LinearLayout characterChips;
-    private final TextView characterPath;
-    /** 目前選的角色資料夾；null = 直接放作者資料夾 */
-    private String selectedCharacter;
-    /** 使用者自己點過標籤（要記住這個選擇） */
-    private boolean userPickedCharacter;
 
     private UgoiraDownloader.WorkInfo work;
     private File previewZip;
@@ -94,9 +87,6 @@ final class DownloadPage {
         hqDesc = a.findViewById(R.id.hq_desc);
         progress = a.findViewById(R.id.progress);
         status = a.findViewById(R.id.status_text);
-        characterRow = a.findViewById(R.id.character_row);
-        characterChips = a.findViewById(R.id.character_chips);
-        characterPath = a.findViewById(R.id.character_path);
 
         MainActivity.makeCircle(authorAvatar);
         pasteButton.setOnClickListener(v -> pasteFromClipboard());
@@ -184,10 +174,6 @@ final class DownloadPage {
         setStatus("", false, false);
         progress.setProgress(0);
         clearOldCache(id);
-        selectedCharacter = null;
-        userPickedCharacter = false;
-        characterRow.setVisibility(View.GONE);
-        characterChips.removeAllViews();
 
         String cookie = PixivSession.cookieHeader();
         Context ctx = a.getApplicationContext();
@@ -212,15 +198,6 @@ final class DownloadPage {
                         }
                     });
                 }
-
-                // 猜角色資料夾（會查 pixiv 百科事典，查過的會快取）
-                a.runOnUiThread(() -> {
-                    if (work == w) status.setText("判斷角色資料夾…");
-                });
-                String guessed = CharacterFolders.guess(ctx, w.tags, cookie);
-                a.runOnUiThread(() -> {
-                    if (work == w) showCharacterChips(w, guessed);
-                });
 
                 if (!w.isUgoira()) {
                     // 插畫：預覽圖在滑動時才逐張載入
@@ -330,57 +307,6 @@ final class DownloadPage {
         }
     }
 
-    // ------------------------------------------------------------------ 角色資料夾
-
-    private void showCharacterChips(UgoiraDownloader.WorkInfo w, String guessed) {
-        if (!userPickedCharacter) selectedCharacter = guessed;
-        characterChips.removeAllViews();
-        addChip(w, null, "不分角色");
-        for (CharacterGuesser.Tag t : w.tags) {
-            if (!t.name.isEmpty()) addChip(w, t.name, t.name);
-        }
-        characterRow.setVisibility(View.VISIBLE);
-        updateCharacterUi(w);
-    }
-
-    private void addChip(UgoiraDownloader.WorkInfo w, String value, String label) {
-        TextView chip = new TextView(a);
-        chip.setText(label);
-        chip.setTextSize(13);
-        float d = a.getResources().getDisplayMetrics().density;
-        chip.setPadding(Math.round(12 * d), Math.round(6 * d), Math.round(12 * d), Math.round(6 * d));
-        chip.setTag(value == null ? "" : value);
-        chip.setOnClickListener(v -> {
-            if (busy) return;
-            selectedCharacter = value;
-            userPickedCharacter = true;
-            updateCharacterUi(w);
-        });
-        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMarginStart(Math.round(4 * d));
-        lp.setMarginEnd(Math.round(4 * d));
-        characterChips.addView(chip, lp);
-    }
-
-    private void updateCharacterUi(UgoiraDownloader.WorkInfo w) {
-        String sel = selectedCharacter == null ? "" : selectedCharacter;
-        for (int i = 0; i < characterChips.getChildCount(); i++) {
-            TextView chip = (TextView) characterChips.getChildAt(i);
-            boolean on = sel.equals(chip.getTag());
-            chip.setBackgroundResource(on ? R.drawable.bg_chip_selected : R.drawable.bg_chip);
-            chip.setTextColor(on ? 0xFFFFFFFF : a.getColor(R.color.text_primary));
-        }
-        characterPath.setText("存到：" + GalleryOrganizer.folderFor(w.userName, selectedCharacter)
-                .replaceFirst("^Pictures/", ""));
-    }
-
-    /** 開始存檔前：把選好的角色交給下載流程，並記住你自己挑的角色 */
-    private void applyCharacter(UgoiraDownloader.WorkInfo w) {
-        w.character = selectedCharacter;
-        if (userPickedCharacter) CharacterFolders.rememberChoice(a, selectedCharacter);
-    }
-
     // ------------------------------------------------------------------ 插畫：頁碼與勾選
 
     private void updatePageIndicator() {
@@ -428,7 +354,6 @@ final class DownloadPage {
         if (previewZip == null) return;
         busy = true;
         UgoiraDownloader.WorkInfo w = work;
-        applyCharacter(w);
         File preview = previewZip;
         boolean hq = hqSwitch.isChecked();
         String avatarPath = authorAvatarPath;
@@ -465,7 +390,7 @@ final class DownloadPage {
                         + UgoiraDownloader.formatSize(r.bytes) + (hq ? "・高畫質" : "");
                 String note = hq && w.originalIsSmall()
                         ? "\n這個作品原圖不超過 600px，尺寸和一般相同，但有抖色處理減少色帶。" : "";
-                String where = GalleryOrganizer.folderFor(w.userName, w.character).replaceFirst("^Pictures/", "");
+                String where = GalleryOrganizer.folderFor(w.userName).replaceFirst("^Pictures/", "");
                 a.runOnUiThread(() -> onDone("✓ 已存到相簿「" + where + "」\n" + detail + note, "再存一次"));
             } catch (Throwable e) {
                 String msg = describe(e);
@@ -481,7 +406,6 @@ final class DownloadPage {
         if (checked == null || selectedCount() == 0) return;
         busy = true;
         UgoiraDownloader.WorkInfo w = work;
-        applyCharacter(w);
         List<UgoiraDownloader.PageInfo> selected = new ArrayList<>();
         for (int i = 0; i < w.pages.size(); i++) if (checked[i]) selected.add(w.pages.get(i));
         boolean hq = hqSwitch.isChecked();
@@ -532,7 +456,7 @@ final class DownloadPage {
             String err = error;
             a.runOnUiThread(() -> {
                 if (err == null) {
-                    String where = GalleryOrganizer.folderFor(w.userName, w.character).replaceFirst("^Pictures/", "");
+                    String where = GalleryOrganizer.folderFor(w.userName).replaceFirst("^Pictures/", "");
                     onDone("✓ 已存 " + n + " 張到相簿「" + where + "」\n" + detail, "再存一次");
                 } else {
                     onFailed("已存 " + n + " / " + selected.size() + " 張，其餘失敗：" + err, "再試一次");
@@ -551,7 +475,6 @@ final class DownloadPage {
         rec.hq = hq;
         rec.r18 = w.isR18();
         rec.avatarPath = avatarPath;
-        rec.character = w.character == null ? "" : w.character;
         return rec;
     }
 

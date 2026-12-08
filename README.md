@@ -1,6 +1,6 @@
 # 動圖轉 GIF（Pixiv ugoira → GIF）
 
-Android App：貼上 pixiv 動圖連結，下載後轉成 GIF 存進相簿（`Pictures/Pixiv/作者名/角色名/`）；也支援插畫、漫畫存成 PNG／JPG。
+Android App：貼上 pixiv 動圖連結，下載後轉成 GIF 存進相簿（`Pictures/Pixiv/作者名/`）；也支援插畫、漫畫存成 PNG／JPG。
 
 - 支援 Android 10 以上
 - 可以直接在 pixiv App 按「分享」→ 選「動圖轉 GIF」，會自動開始下載
