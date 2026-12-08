@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 橫向滑動中的一張圖（ViewPager2 的每一頁都必須是 match_parent） -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/page_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="圖片"
+        android:scaleType="fitCenter" />
+
+    <ProgressBar
+        android:id="@+id/page_loading"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_gravity="center"
+        android:indeterminateTint="@color/accent"
+        android:visibility="gone" />
+
+    <CheckBox
+        android:id="@+id/page_check"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="10dp"
+        android:background="@drawable/bg_check"
+        android:buttonTint="#FFFFFF"
+        android:contentDescription="選取這張"
+        android:gravity="center"
+        android:paddingStart="8dp"
+        android:visibility="gone" />
+</FrameLayout>

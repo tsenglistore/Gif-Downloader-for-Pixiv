@@ -31,6 +31,47 @@ final class HistoryStore {
         boolean r18;
         String thumbPath = "";
         String avatarPath = "";
+        /** "ugoira"（動圖 GIF）、"illust"（插畫）、"manga"（漫畫） */
+        String type = "ugoira";
+        /** 插畫／漫畫：每一張存進相簿的檔案、對應 pixiv 的頁碼（p0、p1…）與縮圖 */
+        List<String> uris = new ArrayList<>();
+        List<Integer> pageNums = new ArrayList<>();
+        List<String> pageThumbs = new ArrayList<>();
+        List<String> mimes = new ArrayList<>();
+
+        boolean isIllust() { return !"ugoira".equals(type); }
+
+        /** 卡片裡可滑動的張數 */
+        int pageCount() { return isIllust() ? uris.size() : 1; }
+
+        String uriAt(int i) { return isIllust() ? uris.get(i) : uri; }
+
+        String mimeAt(int i) {
+            if (!isIllust()) return "image/gif";
+            return i < mimes.size() ? mimes.get(i) : "image/*";
+        }
+
+        String thumbPathAt(int i) { return isIllust() ? (i < pageThumbs.size() ? pageThumbs.get(i) : "") : thumbPath; }
+
+        /** 雲端上的縮圖檔名（動圖沿用舊名稱，相容之前的備份） */
+        String thumbName(int i) {
+            return isIllust() ? "thumb_" + id + "_" + time + "_p" + pageNums.get(i) + ".jpg"
+                    : "thumb_" + id + "_" + time + ".jpg";
+        }
+
+        File thumbFileAt(Context ctx, int i) {
+            return isIllust() ? pageThumbFile(ctx, id, time, pageNums.get(i)) : thumbFile(ctx, id, time);
+        }
+
+        void setThumbPathAt(int i, String path) {
+            if (isIllust()) {
+                while (pageThumbs.size() <= i) pageThumbs.add("");
+                pageThumbs.set(i, path);
+                if (i == 0) thumbPath = path;
+            } else {
+                thumbPath = path;
+            }
+        }
 
         JSONObject toJson() throws Exception {
             JSONObject o = new JSONObject();
@@ -48,6 +89,13 @@ final class HistoryStore {
             o.put("r18", r18);
             o.put("thumb", thumbPath);
             o.put("avatar", avatarPath);
+            o.put("type", type);
+            if (isIllust()) {
+                o.put("uris", new JSONArray(uris));
+                o.put("pageNums", new JSONArray(pageNums));
+                o.put("pageThumbs", new JSONArray(pageThumbs));
+                o.put("mimes", new JSONArray(mimes));
+            }
             return o;
         }
 
@@ -67,6 +115,16 @@ final class HistoryStore {
             r.r18 = o.optBoolean("r18");
             r.thumbPath = o.optString("thumb", "");
             r.avatarPath = o.optString("avatar", "");
+            r.type = o.optString("type", "ugoira");
+            JSONArray u = o.optJSONArray("uris");
+            JSONArray pn = o.optJSONArray("pageNums");
+            JSONArray pt = o.optJSONArray("pageThumbs");
+            JSONArray mm = o.optJSONArray("mimes");
+            if (u != null) for (int i = 0; i < u.length(); i++) r.uris.add(u.optString(i));
+            if (pn != null) for (int i = 0; i < pn.length(); i++) r.pageNums.add(pn.optInt(i));
+            if (pt != null) for (int i = 0; i < pt.length(); i++) r.pageThumbs.add(pt.optString(i));
+            if (mm != null) for (int i = 0; i < mm.length(); i++) r.mimes.add(mm.optString(i));
+            while (r.pageNums.size() < r.uris.size()) r.pageNums.add(r.pageNums.size());
             return r;
         }
     }
@@ -110,6 +168,10 @@ final class HistoryStore {
 
     static File thumbFile(Context ctx, long id, long time) {
         return new File(new File(ctx.getFilesDir(), "thumbs"), id + "_" + time + ".jpg");
+    }
+
+    static File pageThumbFile(Context ctx, long id, long time, int page) {
+        return new File(new File(ctx.getFilesDir(), "thumbs"), id + "_" + time + "_p" + page + ".jpg");
     }
 
     static File authorAvatarFile(Context ctx, String userId) {
@@ -187,7 +249,8 @@ final class HistoryStore {
             if (!keys.add(r.id + "_" + r.time)) continue;
             if (fixPaths) {
                 // 路徑換成這台手機上的位置（檔案稍後才從雲端下載）
-                r.thumbPath = thumbFile(ctx, r.id, r.time).getAbsolutePath();
+                for (int i = 0; i < r.pageCount(); i++) r.setThumbPathAt(i, r.thumbFileAt(ctx, i).getAbsolutePath());
+                if (!r.isIllust()) r.thumbPath = thumbFile(ctx, r.id, r.time).getAbsolutePath();
                 r.avatarPath = r.userId.isEmpty() ? "" : authorAvatarFile(ctx, r.userId).getAbsolutePath();
             }
             list.add(r);
@@ -205,6 +268,7 @@ final class HistoryStore {
             Record u = byTime.get(r.time);
             if (u != null && u.id == r.id) {
                 r.thumbPath = u.thumbPath;
+                r.pageThumbs = new ArrayList<>(u.pageThumbs);
                 r.avatarPath = u.avatarPath;
             }
         }
@@ -220,6 +284,10 @@ final class HistoryStore {
         if (r.thumbPath != null && !r.thumbPath.isEmpty()) {
             //noinspection ResultOfMethodCallIgnored
             new File(r.thumbPath).delete();
+        }
+        for (String t : r.pageThumbs) {
+            if (t != null && !t.isEmpty()) //noinspection ResultOfMethodCallIgnored
+                new File(t).delete();
         }
     }
 }

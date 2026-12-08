@@ -304,15 +304,18 @@ final class CloudBackup {
         Set<String> referenced = new HashSet<>();
         Set<String> authorsDone = new HashSet<>();
         for (HistoryStore.Record r : local) {
-            File thumb = HistoryStore.thumbFile(ctx, r.id, r.time);
-            String tName = thumbName(r);
-            referenced.add(tName);
-            if (!thumb.exists() && remote.containsKey(tName)) {
-                writeFile(thumb, download(token, remote.get(tName)));
-            }
-            if (thumb.exists() && !thumb.getAbsolutePath().equals(r.thumbPath)) {
-                r.thumbPath = thumb.getAbsolutePath();
-                changedPaths = true;
+            // 每一張縮圖（動圖 1 張；插畫／漫畫每頁 1 張）
+            for (int i = 0; i < r.pageCount(); i++) {
+                File thumb = r.thumbFileAt(ctx, i);
+                String tName = r.thumbName(i);
+                referenced.add(tName);
+                if (!thumb.exists() && remote.containsKey(tName)) {
+                    writeFile(thumb, download(token, remote.get(tName)));
+                }
+                if (thumb.exists() && !thumb.getAbsolutePath().equals(r.thumbPathAt(i))) {
+                    r.setThumbPathAt(i, thumb.getAbsolutePath());
+                    changedPaths = true;
+                }
             }
             if (!r.userId.isEmpty()) {
                 File av = HistoryStore.authorAvatarFile(ctx, r.userId);
@@ -332,9 +335,12 @@ final class CloudBackup {
         // 3. 上傳雲端缺少的縮圖、頭像
         Set<String> uploadedAuthors = new HashSet<>();
         for (HistoryStore.Record r : local) {
-            File thumb = HistoryStore.thumbFile(ctx, r.id, r.time);
-            if (thumb.exists() && !remote.containsKey(thumbName(r))) {
-                remote.put(thumbName(r), create(token, thumbName(r), "image/jpeg", readFile(thumb)));
+            for (int i = 0; i < r.pageCount(); i++) {
+                File thumb = r.thumbFileAt(ctx, i);
+                String tName = r.thumbName(i);
+                if (thumb.exists() && !remote.containsKey(tName)) {
+                    remote.put(tName, create(token, tName, "image/jpeg", readFile(thumb)));
+                }
             }
             if (!r.userId.isEmpty() && uploadedAuthors.add(r.userId)) {
                 File av = HistoryStore.authorAvatarFile(ctx, r.userId);
@@ -366,7 +372,6 @@ final class CloudBackup {
         prefs(ctx).edit().putLong("lastSync_" + email, System.currentTimeMillis()).putString("error", "").apply();
     }
 
-    private static String thumbName(HistoryStore.Record r) { return "thumb_" + r.id + "_" + r.time + ".jpg"; }
     private static String avatarName(String userId) { return "author_" + userId + ".png"; }
 
     // ------------------------------------------------------------------ Google Drive REST

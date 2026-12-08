@@ -22,7 +22,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_input"
-                android:hint="貼上 pixiv 動圖連結"
+                android:hint="貼上 pixiv 作品連結"
                 android:importantForAutofill="no"
                 android:inputType="textUri"
                 android:maxLines="2"
@@ -97,7 +97,7 @@
                 android:layout_marginTop="12dp"
                 android:gravity="center"
                 android:lineSpacingExtra="4dp"
-                android:text="貼上連結後會先顯示作品\n也可以在 pixiv App 按「分享」→「動圖轉 GIF」"
+                android:text="支援動圖（存成 GIF）與插畫、漫畫（存成 PNG／JPG）\n也可以在 pixiv App 按「分享」→「動圖轉 GIF」"
                 android:textColor="@color/text_secondary"
                 android:textSize="14sp" />
         </LinearLayout>
@@ -154,6 +154,28 @@
                     android:contentDescription="動圖預覽"
                     android:scaleType="fitCenter" />
 
+                <!-- 插畫／漫畫：橫向滑動預覽 -->
+                <androidx.viewpager2.widget.ViewPager2
+                    android:id="@+id/work_pager"
+                    android:layout_width="match_parent"
+                    android:layout_height="300dp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/page_indicator"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|center_horizontal"
+                    android:layout_marginBottom="12dp"
+                    android:background="@drawable/bg_counter"
+                    android:paddingStart="12dp"
+                    android:paddingTop="3dp"
+                    android:paddingEnd="12dp"
+                    android:paddingBottom="3dp"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+
                 <ProgressBar
                     android:id="@+id/work_loading"
                     android:layout_width="40dp"
@@ -189,6 +211,40 @@
                     android:visibility="gone" />
             </LinearLayout>
 
+            <!-- 多張圖：已選幾張＋全選 -->
+            <LinearLayout
+                android:id="@+id/pages_bar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="8dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/select_count"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp" />
+
+                <Button
+                    android:id="@+id/select_all"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:text="全不選"
+                    android:textAllCaps="false"
+                    android:textColor="@color/accent"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
             <TextView
                 android:id="@+id/work_meta"
                 android:layout_width="match_parent"
@@ -220,6 +276,7 @@
                         android:textSize="16sp" />
 
                     <TextView
+                        android:id="@+id/hq_desc"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="原始尺寸＋抖色減少色帶，檔案較大"

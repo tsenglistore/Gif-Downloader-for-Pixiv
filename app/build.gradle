@@ -47,4 +47,6 @@ android {
 dependencies {
     // Google 帳號授權（雲端備份用）
     implementation 'com.google.android.gms:play-services-auth:21.2.0'
+    // 橫向滑動預覽多張圖
+    implementation 'androidx.viewpager2:viewpager2:1.1.0'
 }

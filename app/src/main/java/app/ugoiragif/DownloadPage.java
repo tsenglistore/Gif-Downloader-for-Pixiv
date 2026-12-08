@@ -14,11 +14,18 @@ import android.widget.ProgressBar;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import androidx.viewpager2.widget.ViewPager2;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
 
-/** 「下載」分頁：貼上連結 → 顯示作品卡片並播放動圖 → 存成 GIF。 */
+/**
+ * 「下載」分頁：貼上連結 → 顯示作品卡片 →
+ * 動圖：播放預覽，存成 GIF；插畫／漫畫：橫向滑動預覽、勾選要的頁面，存成 PNG／JPG。
+ */
 final class DownloadPage {
 
     private final MainActivity a;
@@ -31,16 +38,25 @@ final class DownloadPage {
     private final ImageView authorAvatar;
     private final TextView authorName;
     private final ImageView workImage;
+    private final ViewPager2 workPager;
+    private final TextView pageIndicator;
+    private final View pagesBar;
+    private final TextView selectCount;
+    private final Button selectAll;
     private final ProgressBar workLoading;
     private final TextView workTitle;
     private final TextView workR18;
     private final TextView workMeta;
     private final Switch hqSwitch;
+    private final TextView hqDesc;
     private final ProgressBar progress;
     private final TextView status;
 
     private UgoiraDownloader.WorkInfo work;
     private File previewZip;
+    /** 插畫：每一頁是否勾選 */
+    private boolean[] checked;
+    private PagesAdapter pagesAdapter;
     private String authorAvatarPath = "";
     private UgoiraPlayer player;
     private boolean busy;
@@ -58,11 +74,17 @@ final class DownloadPage {
         authorAvatar = a.findViewById(R.id.author_avatar);
         authorName = a.findViewById(R.id.author_name);
         workImage = a.findViewById(R.id.work_image);
+        workPager = a.findViewById(R.id.work_pager);
+        pageIndicator = a.findViewById(R.id.page_indicator);
+        pagesBar = a.findViewById(R.id.pages_bar);
+        selectCount = a.findViewById(R.id.select_count);
+        selectAll = a.findViewById(R.id.select_all);
         workLoading = a.findViewById(R.id.work_loading);
         workTitle = a.findViewById(R.id.work_title);
         workR18 = a.findViewById(R.id.work_r18);
         workMeta = a.findViewById(R.id.work_meta);
         hqSwitch = a.findViewById(R.id.hq_switch);
+        hqDesc = a.findViewById(R.id.hq_desc);
         progress = a.findViewById(R.id.progress);
         status = a.findViewById(R.id.status_text);
 
@@ -70,6 +92,14 @@ final class DownloadPage {
         pasteButton.setOnClickListener(v -> pasteFromClipboard());
         downloadButton.setOnClickListener(v -> onDownloadClicked());
         a.findViewById(R.id.hq_row).setOnClickListener(v -> hqSwitch.toggle());
+        selectAll.setOnClickListener(v -> toggleSelectAll());
+        workPager.setOffscreenPageLimit(1);
+        workPager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+            @Override
+            public void onPageSelected(int position) {
+                updatePageIndicator();
+            }
+        });
         clearOldCache(-1);
     }
 
@@ -102,7 +132,9 @@ final class DownloadPage {
             showInputError("看不懂這個連結。請貼上像 https://www.pixiv.net/artworks/12345678 的網址。");
             return;
         }
-        if (work != null && work.id == id && previewZip != null && previewZip.exists()) startDownload();
+        boolean ready = work != null && work.id == id
+                && (!work.isUgoira() || (previewZip != null && previewZip.exists()));
+        if (ready) startDownload();
         else load(id, true);
     }
 
@@ -120,6 +152,7 @@ final class DownloadPage {
         stopPlayer();
         work = null;
         previewZip = null;
+        checked = null;
         authorAvatarPath = "";
         inputStatus.setVisibility(View.GONE);
         emptyHint.setVisibility(View.GONE);
@@ -127,7 +160,12 @@ final class DownloadPage {
         authorAvatar.setImageDrawable(null);
         authorName.setText("");
         workImage.setImageDrawable(null);
-        setImageHeight(1, 1);
+        workImage.setVisibility(View.VISIBLE);
+        workPager.setVisibility(View.GONE);
+        workPager.setAdapter(null);
+        pageIndicator.setVisibility(View.GONE);
+        pagesBar.setVisibility(View.GONE);
+        setMediaHeight(1, 1);
         workLoading.setVisibility(View.VISIBLE);
         workTitle.setText("讀取作品中…");
         workR18.setVisibility(View.GONE);
@@ -161,7 +199,22 @@ final class DownloadPage {
                     });
                 }
 
-                // 預覽用的小尺寸影格
+                if (!w.isUgoira()) {
+                    // 插畫：預覽圖在滑動時才逐張載入
+                    a.runOnUiThread(() -> {
+                        if (work != w) return;
+                        busy = false;
+                        if (thenDownload) {
+                            startDownload();
+                        } else {
+                            updateSelection();
+                            setStatus("左右滑動可以看每一張，按「下載」存到相簿。", false, false);
+                        }
+                    });
+                    return;
+                }
+
+                // 動圖：預覽用的小尺寸影格
                 File zip = new File(ctx.getCacheDir(), "preview_" + id + ".zip");
                 if (!zip.exists()) {
                     UgoiraDownloader.downloadFile(w.src, zip,
@@ -188,7 +241,7 @@ final class DownloadPage {
                 String msg = describe(e);
                 a.runOnUiThread(() -> {
                     busy = false;
-                    setButtons(true, "下載 GIF");
+                    setButtons(true, "下載");
                     if (work == null) {
                         card.setVisibility(View.GONE);
                         emptyHint.setVisibility(View.VISIBLE);
@@ -208,40 +261,106 @@ final class DownloadPage {
         workTitle.setText(w.title.isEmpty() ? "（無標題）" : w.title);
         workR18.setVisibility(w.isR18() ? View.VISIBLE : View.GONE);
         workR18.setText(w.xRestrict >= 2 ? "R-18G" : "R-18");
-        workMeta.setText(w.width + "×" + w.height + "・" + w.frameCount() + " 格・"
-                + String.format(java.util.Locale.US, "%.1f", w.totalDurationMs() / 1000.0) + " 秒");
-        setImageHeight(w.width, w.height);
+        setMediaHeight(w.width, w.height);
+
+        if (w.isUgoira()) {
+            hqDesc.setText("原始尺寸＋抖色減少色帶，檔案較大");
+            workMeta.setText(w.width + "×" + w.height + "・" + w.frameCount() + " 格・"
+                    + String.format(java.util.Locale.US, "%.1f", w.totalDurationMs() / 1000.0) + " 秒");
+            return;
+        }
+
+        // 插畫／漫畫
+        int n = w.pages.size();
+        hqDesc.setText("開：原圖（PNG／JPG 原檔）・關：長邊 1200px 的 JPG");
+        workMeta.setText((w.illustType == 1 ? "漫畫" : "插畫") + "・共 " + n + " 張・" + w.width + "×" + w.height
+                + (n > 1 ? "（第 1 張）" : ""));
+        workLoading.setVisibility(View.GONE);
+        workImage.setVisibility(View.GONE);
+        workPager.setVisibility(View.VISIBLE);
+        checked = new boolean[n];
+        java.util.Arrays.fill(checked, true);
+        int maxSize = a.getResources().getDisplayMetrics().widthPixels;
+        Context ctx = a.getApplicationContext();
+        pagesAdapter = new PagesAdapter(n, (image, loading, pos) -> {
+            UgoiraDownloader.PageInfo pg = w.pages.get(pos);
+            loading.setVisibility(View.VISIBLE);
+            a.images.loadRemote(image, pg.regular, UgoiraDownloader.previewPageFile(ctx, w.id, pg.index), maxSize,
+                    () -> loading.setVisibility(View.GONE));
+        }, checked, this::updateSelection, null);
+        workPager.setAdapter(pagesAdapter);
+        workPager.setCurrentItem(0, false);
+        pageIndicator.setVisibility(n > 1 ? View.VISIBLE : View.GONE);
+        pagesBar.setVisibility(n > 1 ? View.VISIBLE : View.GONE);
+        updatePageIndicator();
+        updateSelection();
     }
 
     /** 依作品比例設定預覽高度（太長的圖最多 1.25 倍寬） */
-    private void setImageHeight(int w, int h) {
+    private void setMediaHeight(int w, int h) {
         int width = a.getResources().getDisplayMetrics().widthPixels;
         int height = (w > 0 && h > 0) ? Math.min(width * h / w, width * 5 / 4) : width * 3 / 4;
-        ViewGroup.LayoutParams lp = workImage.getLayoutParams();
-        lp.height = height;
-        workImage.setLayoutParams(lp);
+        for (View v : new View[]{workImage, workPager}) {
+            ViewGroup.LayoutParams lp = v.getLayoutParams();
+            lp.height = height;
+            v.setLayoutParams(lp);
+        }
+    }
+
+    // ------------------------------------------------------------------ 插畫：頁碼與勾選
+
+    private void updatePageIndicator() {
+        if (work == null || work.isUgoira()) return;
+        int n = work.pages.size();
+        int cur = workPager.getCurrentItem();
+        pageIndicator.setText((cur + 1) + " / " + n);
+    }
+
+    private int selectedCount() {
+        if (checked == null) return 0;
+        int c = 0;
+        for (boolean b : checked) if (b) c++;
+        return c;
+    }
+
+    private void updateSelection() {
+        if (work == null || work.isUgoira() || checked == null) return;
+        int n = checked.length;
+        int c = selectedCount();
+        selectCount.setText("已選 " + c + " / " + n + " 張");
+        selectAll.setText(c == n ? "全不選" : "全選");
+        if (!busy) {
+            setButtons(c > 0, n == 1 ? "下載圖片" : (c == 0 ? "請勾選圖片" : "下載 " + c + " 張圖片"));
+        }
+    }
+
+    private void toggleSelectAll() {
+        if (checked == null || busy) return;
+        boolean all = selectedCount() == checked.length;
+        java.util.Arrays.fill(checked, !all);
+        if (pagesAdapter != null) pagesAdapter.notifyDataSetChanged();
+        updateSelection();
     }
 
     // ------------------------------------------------------------------ 下載
 
     private void startDownload() {
-        if (busy || work == null || previewZip == null) return;
+        if (busy || work == null) return;
+        if (work.isUgoira()) startGifDownload();
+        else startImagesDownload();
+    }
+
+    private void startGifDownload() {
+        if (previewZip == null) return;
         busy = true;
         UgoiraDownloader.WorkInfo w = work;
         File preview = previewZip;
         boolean hq = hqSwitch.isChecked();
         String avatarPath = authorAvatarPath;
-        setButtons(false, "處理中…");
-        hqSwitch.setEnabled(false);
-        setStatus("準備中…", false, false);
-        progress.setProgress(0);
-        a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        beginWork();
 
         Context ctx = a.getApplicationContext();
-        UgoiraDownloader.Listener listener = (msg, p) -> a.runOnUiThread(() -> {
-            status.setText(msg);
-            progress.setProgress(p);
-        });
+        UgoiraDownloader.Listener listener = progressListener();
         new Thread(() -> {
             File origZip = null;
             try {
@@ -257,28 +376,24 @@ final class DownloadPage {
                 File thumb = HistoryStore.thumbFile(ctx, w.id, time);
                 UgoiraDownloader.Result r = UgoiraDownloader.encodeToGallery(ctx, zip, w, hq, thumb, listener, from, 100);
 
-                HistoryStore.Record rec = new HistoryStore.Record();
-                rec.id = w.id;
-                rec.time = time;
-                rec.title = w.title;
-                rec.userId = w.userId;
-                rec.userName = w.userName;
+                HistoryStore.Record rec = baseRecord(w, time, hq, avatarPath);
                 rec.uri = r.uri.toString();
                 rec.width = r.width;
                 rec.height = r.height;
                 rec.frames = r.frameCount;
                 rec.bytes = r.bytes;
-                rec.hq = hq;
-                rec.r18 = w.isR18();
                 rec.thumbPath = thumb.exists() ? thumb.getAbsolutePath() : "";
-                rec.avatarPath = avatarPath;
                 HistoryStore.add(ctx, rec);
                 CloudBackup.requestSync(ctx);
 
-                a.runOnUiThread(() -> onDone(w, r, hq));
+                String detail = r.width + "×" + r.height + "・" + r.frameCount + " 格・"
+                        + UgoiraDownloader.formatSize(r.bytes) + (hq ? "・高畫質" : "");
+                String note = hq && w.originalIsSmall()
+                        ? "\n這個作品原圖不超過 600px，尺寸和一般相同，但有抖色處理減少色帶。" : "";
+                a.runOnUiThread(() -> onDone("✓ 已存到相簿「Pictures/Pixiv」\n" + detail + note, "再存一次"));
             } catch (Throwable e) {
                 String msg = describe(e);
-                a.runOnUiThread(() -> onFailed(msg));
+                a.runOnUiThread(() -> onFailed(msg, "下載 GIF"));
             } finally {
                 if (origZip != null) //noinspection ResultOfMethodCallIgnored
                     origZip.delete();
@@ -286,29 +401,119 @@ final class DownloadPage {
         }, "save-gif").start();
     }
 
-    private void onDone(UgoiraDownloader.WorkInfo w, UgoiraDownloader.Result r, boolean hq) {
-        busy = false;
-        a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        hqSwitch.setEnabled(true);
-        progress.setProgress(100);
-        setButtons(true, "再存一次");
-        String detail = r.width + "×" + r.height + "・" + r.frameCount + " 格・"
-                + UgoiraDownloader.formatSize(r.bytes) + (hq ? "・高畫質" : "");
-        String note = hq && w.originalIsSmall()
-                ? "\n這個作品原圖不超過 600px，尺寸和一般相同，但有抖色處理減少色帶。" : "";
-        setStatus("✓ 已存到相簿「Pictures/Pixiv」\n" + detail + note, false, true);
+    private void startImagesDownload() {
+        if (checked == null || selectedCount() == 0) return;
+        busy = true;
+        UgoiraDownloader.WorkInfo w = work;
+        List<UgoiraDownloader.PageInfo> selected = new ArrayList<>();
+        for (int i = 0; i < w.pages.size(); i++) if (checked[i]) selected.add(w.pages.get(i));
+        boolean hq = hqSwitch.isChecked();
+        String avatarPath = authorAvatarPath;
+        beginWork();
+
+        Context ctx = a.getApplicationContext();
+        UgoiraDownloader.Listener listener = progressListener();
+        long time = System.currentTimeMillis();
+        new Thread(() -> {
+            List<UgoiraDownloader.SavedPage> saved;
+            String error = null;
+            try {
+                saved = UgoiraDownloader.savePages(ctx, w, selected, hq,
+                        page -> HistoryStore.pageThumbFile(ctx, w.id, time, page), listener);
+            } catch (UgoiraDownloader.PartialSaveException e) {
+                saved = e.saved;
+                error = describe(e.getCause() != null ? e.getCause() : e);
+            } catch (Throwable e) {
+                String msg = describe(e);
+                a.runOnUiThread(() -> onFailed(msg, "下載 " + selected.size() + " 張圖片"));
+                return;
+            }
+
+            // 存好的部分寫進紀錄（就算後面失敗，已存的也記下來）
+            HistoryStore.Record rec = baseRecord(w, time, hq, avatarPath);
+            rec.type = w.typeName();
+            long total = 0;
+            for (UgoiraDownloader.SavedPage sp : saved) {
+                rec.uris.add(sp.uri.toString());
+                rec.pageNums.add(sp.pageNum);
+                rec.mimes.add(sp.mime);
+                rec.pageThumbs.add(sp.thumb != null ? sp.thumb.getAbsolutePath() : "");
+                total += sp.bytes;
+            }
+            UgoiraDownloader.SavedPage first = saved.get(0);
+            rec.uri = rec.uris.get(0);
+            rec.thumbPath = rec.pageThumbs.get(0);
+            rec.width = first.width;
+            rec.height = first.height;
+            rec.frames = saved.size();
+            rec.bytes = total;
+            HistoryStore.add(ctx, rec);
+            CloudBackup.requestSync(ctx);
+
+            int n = saved.size();
+            String detail = n + " 張・" + UgoiraDownloader.formatSize(total) + (hq ? "・原圖" : "・1200px JPG");
+            String err = error;
+            a.runOnUiThread(() -> {
+                if (err == null) {
+                    onDone("✓ 已存 " + n + " 張到相簿「Pictures/Pixiv」\n" + detail, "再存一次");
+                } else {
+                    onFailed("已存 " + n + " / " + selected.size() + " 張，其餘失敗：" + err, "再試一次");
+                }
+            });
+        }, "save-images").start();
     }
 
-    private void onFailed(String msg) {
+    private HistoryStore.Record baseRecord(UgoiraDownloader.WorkInfo w, long time, boolean hq, String avatarPath) {
+        HistoryStore.Record rec = new HistoryStore.Record();
+        rec.id = w.id;
+        rec.time = time;
+        rec.title = w.title;
+        rec.userId = w.userId;
+        rec.userName = w.userName;
+        rec.hq = hq;
+        rec.r18 = w.isR18();
+        rec.avatarPath = avatarPath;
+        return rec;
+    }
+
+    private UgoiraDownloader.Listener progressListener() {
+        return (msg, p) -> a.runOnUiThread(() -> {
+            status.setText(msg);
+            progress.setProgress(p);
+        });
+    }
+
+    private void beginWork() {
+        setButtons(false, "處理中…");
+        hqSwitch.setEnabled(false);
+        selectAll.setEnabled(false);
+        setStatus("準備中…", false, false);
+        progress.setProgress(0);
+        a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private void endWork() {
         busy = false;
         a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hqSwitch.setEnabled(true);
+        selectAll.setEnabled(true);
+    }
+
+    private void onDone(String msg, String buttonText) {
+        endWork();
+        progress.setProgress(100);
+        setButtons(true, buttonText);
+        setStatus(msg, false, true);
+    }
+
+    private void onFailed(String msg, String buttonText) {
+        endWork();
         progress.setProgress(0);
-        setButtons(true, "下載 GIF");
+        setButtons(true, buttonText);
         setStatus(msg, true, false);
     }
 
-    // ------------------------------------------------------------------ 播放控制
+    // ------------------------------------------------------------------ 動圖播放控制
 
     private void startPlayer() {
         stopPlayer();
@@ -354,7 +559,7 @@ final class DownloadPage {
 
     private void setButtons(boolean enabled, String downloadText) {
         downloadButton.setEnabled(enabled);
-        pasteButton.setEnabled(enabled);
+        pasteButton.setEnabled(!busy);
         downloadButton.setText(downloadText);
     }
 
@@ -366,7 +571,7 @@ final class DownloadPage {
 
     private static String describe(Throwable e) {
         if (e instanceof UgoiraDownloader.UserFacingException) return e.getMessage();
-        if (e instanceof OutOfMemoryError) return "記憶體不足，這個動圖太大了。請關閉「高畫質」再試一次。";
+        if (e instanceof OutOfMemoryError) return "記憶體不足，這個檔案太大了。請關閉「高畫質」再試一次。";
         if (e instanceof java.net.UnknownHostException) return "連不上 pixiv，請檢查網路連線。";
         if (e instanceof java.net.SocketTimeoutException) return "連線逾時，請稍後再試。";
         return "發生錯誤：" + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : "：" + e.getMessage());
@@ -378,8 +583,10 @@ final class DownloadPage {
         if (files == null) return;
         for (File f : files) {
             String n = f.getName();
-            if ((n.startsWith("preview_") || n.startsWith("orig_") || n.startsWith("ugoira_"))
-                    && !n.equals("preview_" + keepId + ".zip")) {
+            boolean ours = n.startsWith("preview_") || n.startsWith("orig_") || n.startsWith("ugoira_")
+                    || n.startsWith("page_") || n.startsWith("save_");
+            boolean keep = n.equals("preview_" + keepId + ".zip") || n.startsWith("page_" + keepId + "_");
+            if (ours && !keep) {
                 //noinspection ResultOfMethodCallIgnored
                 f.delete();
             }

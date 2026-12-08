@@ -32,7 +32,27 @@ public final class UgoiraDownloader {
         void onProgress(String message, int percent);
     }
 
-    /** 一個動圖作品的資訊 */
+    /** 插畫／漫畫的其中一張 */
+    public static final class PageInfo {
+        public int index;          // pixiv 頁碼 p0、p1…
+        public String regular = ""; // 長邊 1200px 的 JPG
+        public String original = ""; // 原圖（PNG 或 JPG）
+        public int width;
+        public int height;
+
+        String url(boolean hq) { return hq && !original.isEmpty() ? original : regular; }
+
+        String ext(boolean hq) {
+            String u = url(hq);
+            int q = u.indexOf('?');
+            if (q >= 0) u = u.substring(0, q);
+            int dot = u.lastIndexOf('.');
+            String e = dot >= 0 ? u.substring(dot + 1).toLowerCase(java.util.Locale.US) : "jpg";
+            return e.matches("png|jpe?g|gif|webp") ? (e.equals("jpeg") ? "jpg" : e) : "jpg";
+        }
+    }
+
+    /** 一個作品的資訊（動圖或插畫／漫畫） */
     public static final class WorkInfo {
         public long id;
         public String title = "";
@@ -45,6 +65,13 @@ public final class UgoiraDownloader {
         public String src = "";
         public String originalSrc = "";
         public JSONArray frames;
+        /** 0 = 插畫、1 = 漫畫、2 = 動圖 */
+        public int illustType = 2;
+        public java.util.List<PageInfo> pages = new java.util.ArrayList<>();
+
+        public boolean isUgoira() { return illustType == 2; }
+
+        public String typeName() { return illustType == 2 ? "ugoira" : (illustType == 1 ? "manga" : "illust"); }
 
         public boolean isR18() { return xRestrict > 0; }
 
@@ -66,6 +93,12 @@ public final class UgoiraDownloader {
                     .replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "").trim();
             if (base.length() > 60) base = base.substring(0, 60).trim();
             return (base.isEmpty() ? "pixiv" : base) + "_" + id + ".gif";
+        }
+
+        /** 插畫檔名：標題_作者_ID_p0.png */
+        String pageFileName(PageInfo p, boolean hq) {
+            String gif = fileName();
+            return gif.substring(0, gif.length() - 4) + "_p" + p.index + "." + p.ext(hq);
         }
     }
 
@@ -96,32 +129,58 @@ public final class UgoiraDownloader {
 
     public static WorkInfo fetchWork(long id, String cookie) throws Exception {
         boolean loggedIn = cookie != null && cookie.matches("(?s).*PHPSESSID=\\d+_.*");
-        JSONObject info = getJson("https://www.pixiv.net/ajax/illust/" + id + "?lang=zh_tw", id, cookie, loggedIn);
-        if (info.optInt("illustType", -1) != 2) {
-            throw new UserFacingException("這個作品不是動圖（ugoira），是一般插畫或漫畫。");
-        }
-        JSONObject meta = getJson("https://www.pixiv.net/ajax/illust/" + id + "/ugoira_meta?lang=zh_tw", id, cookie, loggedIn);
+        JSONObject info = getJson("https://www.pixiv.net/ajax/illust/" + id + "?lang=zh_tw", id, cookie, loggedIn)
+                .getJSONObject("body");
+        int type = info.optInt("illustType", -1);
+        if (type < 0 || type > 2) throw new UserFacingException("不支援這種作品類型。");
 
         WorkInfo w = new WorkInfo();
         w.id = id;
+        w.illustType = type;
         w.title = info.optString("illustTitle", "");
         w.userId = info.optString("userId", "");
         w.userName = info.optString("userName", "");
         w.width = info.optInt("width", 0);
         w.height = info.optInt("height", 0);
         w.xRestrict = info.optInt("xRestrict", 0);
-        w.src = meta.optString("src", "");
-        w.originalSrc = meta.optString("originalSrc", "");
-        if (w.originalSrc.isEmpty()) w.originalSrc = w.src;
-        if (w.src.isEmpty()) w.src = w.originalSrc;
-        if (w.src.isEmpty()) throw new UserFacingException("找不到動圖的檔案位置。");
-        w.frames = meta.getJSONArray("frames");
-        if (w.frames.length() == 0) throw new UserFacingException("這個動圖沒有任何影格。");
+
+        if (type == 2) {
+            JSONObject meta = getJson("https://www.pixiv.net/ajax/illust/" + id + "/ugoira_meta?lang=zh_tw",
+                    id, cookie, loggedIn).getJSONObject("body");
+            w.src = meta.optString("src", "");
+            w.originalSrc = meta.optString("originalSrc", "");
+            if (w.originalSrc.isEmpty()) w.originalSrc = w.src;
+            if (w.src.isEmpty()) w.src = w.originalSrc;
+            if (w.src.isEmpty()) throw new UserFacingException("找不到動圖的檔案位置。");
+            w.frames = meta.getJSONArray("frames");
+            if (w.frames.length() == 0) throw new UserFacingException("這個動圖沒有任何影格。");
+        } else {
+            JSONArray arr = getJson("https://www.pixiv.net/ajax/illust/" + id + "/pages?lang=zh_tw",
+                    id, cookie, loggedIn).getJSONArray("body");
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                JSONObject urls = o.optJSONObject("urls");
+                PageInfo pg = new PageInfo();
+                pg.index = i;
+                if (urls != null) {
+                    pg.regular = urls.optString("regular", "");
+                    pg.original = urls.optString("original", "");
+                }
+                if (pg.regular.isEmpty()) pg.regular = pg.original;
+                pg.width = o.optInt("width", 0);
+                pg.height = o.optInt("height", 0);
+                if (!pg.regular.isEmpty()) w.pages.add(pg);
+            }
+            if (w.pages.isEmpty()) throw new UserFacingException("找不到這個作品的圖片。");
+            w.width = w.pages.get(0).width > 0 ? w.pages.get(0).width : w.width;
+            w.height = w.pages.get(0).height > 0 ? w.pages.get(0).height : w.height;
+        }
 
         // 作者頭像（失敗就算了）
         if (!w.userId.isEmpty()) {
             try {
-                JSONObject u = getJson("https://www.pixiv.net/ajax/user/" + w.userId + "?full=0&lang=zh_tw", id, cookie, loggedIn);
+                JSONObject u = getJson("https://www.pixiv.net/ajax/user/" + w.userId + "?full=0&lang=zh_tw",
+                        id, cookie, loggedIn).getJSONObject("body");
                 w.authorImageUrl = u.optString("imageBig", u.optString("image", ""));
             } catch (Exception ignored) {
             }
@@ -165,7 +224,7 @@ public final class UgoiraDownloader {
                 }
                 throw new UserFacingException("pixiv 回傳錯誤：" + (msg.isEmpty() ? "HTTP " + code : msg) + hint);
             }
-            return json.getJSONObject("body");
+            return json;
         } finally {
             c.disconnect();
         }
@@ -314,6 +373,135 @@ public final class UgoiraDownloader {
                 }
             }
             return new Result(uri, fileName, frames.length(), bytes, w, h);
+        }
+    }
+
+    /** 一張存好的插畫 */
+    public static final class SavedPage {
+        public Uri uri;
+        public String mime;
+        public int pageNum;
+        public long bytes;
+        public int width;
+        public int height;
+        public File thumb;
+    }
+
+    /** 預覽用的 1200px 圖片暫存位置（不勾高畫質時，存檔直接沿用，不用再下載一次） */
+    static File previewPageFile(Context ctx, long id, int page) {
+        return new File(ctx.getCacheDir(), "page_" + id + "_" + page + ".jpg");
+    }
+
+    /**
+     * 把選到的頁面存進相簿 Pictures/Pixiv。hq = 原圖，否則 1200px JPG。
+     * thumbFor：每張縮圖要存在哪裡（可為 null）。
+     */
+    public static java.util.List<SavedPage> savePages(Context context, WorkInfo work, java.util.List<PageInfo> selected,
+                                                      boolean hq, java.util.function.IntFunction<File> thumbFor,
+                                                      Listener listener) throws Exception {
+        ContentResolver resolver = context.getContentResolver();
+        java.util.List<SavedPage> saved = new java.util.ArrayList<>();
+        int n = selected.size();
+        try {
+            for (int i = 0; i < n; i++) {
+                PageInfo pg = selected.get(i);
+                int from = i * 100 / n;
+                int to = (i + 1) * 100 / n;
+                String label = "第 " + (i + 1) + " / " + n + " 張";
+
+                // 1. 取得檔案：不勾高畫質而且預覽已經下載過，就直接沿用
+                File src;
+                boolean temp;
+                File cached = previewPageFile(context, work.id, pg.index);
+                if (!hq && cached.exists() && pg.url(false).equals(pg.regular)) {
+                    src = cached;
+                    temp = false;
+                    listener.onProgress(label, from);
+                } else {
+                    src = new File(context.getCacheDir(), "save_" + work.id + "_" + pg.index + "." + pg.ext(hq));
+                    temp = true;
+                    downloadFile(pg.url(hq), src, (msg, p) -> listener.onProgress(label + "：" + msg, p), from, to);
+                }
+
+                try {
+                    // 2. 寫進相簿
+                    String ext = pg.ext(hq);
+                    String mime = ext.equals("png") ? "image/png" : ext.equals("gif") ? "image/gif"
+                            : ext.equals("webp") ? "image/webp" : "image/jpeg";
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, work.pageFileName(pg, hq));
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Pixiv");
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                    Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) throw new UserFacingException("無法在相簿建立檔案。");
+                    boolean ok = false;
+                    try {
+                        try (OutputStream out = resolver.openOutputStream(uri);
+                             InputStream in = new java.io.FileInputStream(src)) {
+                            if (out == null) throw new UserFacingException("無法寫入相簿。");
+                            byte[] buf = new byte[64 * 1024];
+                            int r;
+                            while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+                        }
+                        values.clear();
+                        values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                        resolver.update(uri, values, null, null);
+                        ok = true;
+                    } finally {
+                        if (!ok) {
+                            try {
+                                resolver.delete(uri, null, null);
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    }
+
+                    // 3. 尺寸與縮圖
+                    SavedPage sp = new SavedPage();
+                    sp.uri = uri;
+                    sp.mime = mime;
+                    sp.pageNum = pg.index;
+                    sp.bytes = src.length();
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeFile(src.getAbsolutePath(), bounds);
+                    sp.width = bounds.outWidth > 0 ? bounds.outWidth : pg.width;
+                    sp.height = bounds.outHeight > 0 ? bounds.outHeight : pg.height;
+                    if (thumbFor != null) {
+                        File t = thumbFor.apply(pg.index);
+                        BitmapFactory.Options o = new BitmapFactory.Options();
+                        o.inSampleSize = 1;
+                        while (sp.width / (o.inSampleSize * 2) >= 720) o.inSampleSize *= 2;
+                        Bitmap b = BitmapFactory.decodeFile(src.getAbsolutePath(), o);
+                        if (b != null) {
+                            saveThumbnail(b, t);
+                            b.recycle();
+                            if (t.exists()) sp.thumb = t;
+                        }
+                    }
+                    saved.add(sp);
+                    listener.onProgress(label + " 完成", to);
+                } finally {
+                    if (temp) //noinspection ResultOfMethodCallIgnored
+                        src.delete();
+                }
+            }
+        } catch (Exception e) {
+            // 中途失敗：已經存好的那幾張保留在相簿，但仍要回報錯誤
+            if (saved.isEmpty()) throw e;
+            throw new PartialSaveException(saved, e);
+        }
+        return saved;
+    }
+
+    /** 部分頁面已經存好、後面失敗 */
+    public static final class PartialSaveException extends Exception {
+        public final java.util.List<SavedPage> saved;
+
+        PartialSaveException(java.util.List<SavedPage> saved, Exception cause) {
+            super(cause.getMessage(), cause);
+            this.saved = saved;
         }
     }
 
