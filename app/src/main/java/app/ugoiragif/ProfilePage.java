@@ -52,13 +52,6 @@ final class ProfilePage {
         defaultHq.setOnCheckedChangeListener((v, checked) -> a.prefs().edit().putBoolean("hq", checked).apply());
         a.findViewById(R.id.row_default_hq).setOnClickListener(v -> defaultHq.toggle());
 
-        a.findViewById(R.id.row_folder).setOnClickListener(v -> new AlertDialog.Builder(a)
-                .setTitle("儲存位置")
-                .setMessage("GIF 和圖片會依作者分資料夾存進手機相簿，同一位作者的作品放在一起：\n\nPictures/Pixiv/作者名/\n\n"
-                        + "要把舊檔案也整理到對應的作者資料夾嗎？")
-                .setNegativeButton("關閉", null)
-                .setPositiveButton("整理舊檔案", (d, w) -> a.runOrganize(true))
-                .show());
         a.findViewById(R.id.row_clear_history).setOnClickListener(v -> confirmClearHistory());
         a.findViewById(R.id.row_version).setOnClickListener(v ->
                 Toast.makeText(a, "動圖轉 GIF v" + a.versionName(), Toast.LENGTH_SHORT).show());

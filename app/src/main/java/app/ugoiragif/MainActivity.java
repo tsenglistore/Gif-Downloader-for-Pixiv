@@ -90,21 +90,27 @@ public class MainActivity extends Activity {
         if (currentTab == TAB_HISTORY) historyPage.refresh();
         downloadPage.onResume();
         CloudBackup.syncIfStale(this, 30);
-        // 更新到依「作者」分資料夾的版本後，自動整理一次舊檔案
-        if (!prefs().getBoolean("organized_v3", false) && !organizing) runOrganize(false);
+        // 更新到依「作者」分資料夾的版本後，自動整理一次舊檔案；之後每天最多檢查一次有沒有漏掉的檔案
+        if (!organizing) {
+            boolean first = !prefs().getBoolean("organized_v3", false);
+            long last = prefs().getLong("organize_checked", 0);
+            if (first || System.currentTimeMillis() - last > 24 * 60 * 60 * 1000L) runOrganize(first);
+        }
     }
 
     // ------------------------------------------------------------------ 整理相簿資料夾
 
     private boolean organizing;
 
-    void runOrganize(boolean manual) {
+    /** first = 更新後第一次整理（會顯示「整理中」）；其他時候安靜檢查，有整理到東西才提示 */
+    void runOrganize(boolean first) {
         if (organizing) return;
         organizing = true;
-        Toast.makeText(this, manual ? "整理中…" : "正在依「作者」整理相簿資料夾…", Toast.LENGTH_SHORT).show();
+        if (first) Toast.makeText(this, "正在依「作者」整理相簿資料夾…", Toast.LENGTH_SHORT).show();
         GalleryOrganizer.organize(this, (moved, need, failed) -> {
             organizing = false;
-            prefs().edit().putBoolean("organized_v3", true).apply();
+            prefs().edit().putBoolean("organized_v3", true)
+                    .putLong("organize_checked", System.currentTimeMillis()).apply();
             // 上一版依角色分類時留下的標籤快取，已經用不到了
             getSharedPreferences("pixpedia", MODE_PRIVATE).edit().clear().apply();
             getSharedPreferences("characters", MODE_PRIVATE).edit().clear().apply();
@@ -114,14 +120,13 @@ public class MainActivity extends Activity {
                         .setMessage((moved > 0 ? "已把 " + moved + " 個檔案搬到「作者」資料夾。\n\n" : "")
                                 + "還有 " + need + " 個檔案是之前（例如重裝 App 前）存的，Android 需要你同意，App 才能搬移它們。")
                         .setNegativeButton("之後再說", (d, w) -> Toast.makeText(this,
-                                "之後可以在「個人首頁 → 儲存位置」再整理", Toast.LENGTH_LONG).show())
+                                "明天打開 App 時會再問你一次", Toast.LENGTH_LONG).show())
                         .setPositiveButton("同意搬移", (d, w) -> GalleryOrganizer.askPermission(this))
                         .show();
                 return;
             }
             String msg;
             if (moved > 0) msg = "已把 " + moved + " 個檔案整理到「作者」資料夾";
-            else if (manual) msg = "沒有需要整理的檔案";
             else msg = null;
             if (failed > 0) msg = (msg == null ? "" : msg + "，") + failed + " 個檔案無法搬移";
             if (need > 0) msg = (msg == null ? "" : msg + "，") + need + " 個檔案需要到相簿手動搬移";
@@ -134,7 +139,7 @@ public class MainActivity extends Activity {
         if (GalleryOrganizer.handleActivityResult(this, requestCode, resultCode, data, (moved, need, failed) -> {
             String msg = resultCode == RESULT_OK
                     ? "已把 " + moved + " 個檔案整理到「作者」資料夾" + (failed > 0 ? "，" + failed + " 個無法搬移" : "")
-                    : "已取消，之後可以在「個人首頁 → 儲存位置」再整理";
+                    : "已取消，明天打開 App 時會再問你一次";
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
         })) return;
         if (!CloudBackup.handleActivityResult(this, requestCode, resultCode, data)) {

@@ -98,8 +98,10 @@ final class GalleryOrganizer {
                 while (c != null && c.moveToNext()) {
                     String uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                             c.getLong(0)).toString();
-                    oldFolders.put(uri, c.getString(2));
+                    String rel = c.getString(2);
+                    oldFolders.put(uri, rel);
                     if (targets.containsKey(uri)) continue;
+                    if (isAuthorFolder(rel)) continue; // 已經在某個作者資料夾裡，不用向 pixiv 查
                     Matcher m = ID_IN_NAME.matcher(c.getString(1) == null ? "" : c.getString(1));
                     if (!m.find()) continue;
                     long id = Long.parseLong(m.group(1));
@@ -125,6 +127,13 @@ final class GalleryOrganizer {
             int m = moved, f = failed, p = needPermission.size();
             main.post(() -> cb.onResult(m, p, f));
         }, "organize-gallery").start();
+    }
+
+    /** Pictures/Pixiv/某某/ 這種剛好一層的作者資料夾 */
+    private static boolean isAuthorFolder(String rel) {
+        if (rel == null || !rel.startsWith(ROOT) || rel.length() <= ROOT.length()) return false;
+        String rest = rel.substring(ROOT.length());
+        return rest.endsWith("/") && rest.indexOf('/') == rest.length() - 1;
     }
 
     /** 算出這個作品該放的資料夾；查不到作品資訊又沒有紀錄時回傳 null（不搬） */
@@ -163,7 +172,8 @@ final class GalleryOrganizer {
     private static final int MOVED = 0, ALREADY = 1, NEED_PERMISSION = 2, FAILED = 3, MISSING = 4;
 
     private static int move(ContentResolver resolver, Uri uri, String folder) {
-        // 讀得到目前位置就先比對；讀不到（不屬於這個 App、又沒有讀取權限）也照樣嘗試搬移
+        // 先讀目前位置：已經在對的資料夾就不動；讀不到（檔案不在了，或重裝後還沒給讀取權限）就跳過，
+        // 避免每天為了其實已經整理好的檔案跳出「同意搬移」
         boolean readable = false;
         try (Cursor c = resolver.query(uri, new String[]{MediaStore.MediaColumns.RELATIVE_PATH}, null, null, null)) {
             if (c != null && c.moveToFirst()) {
@@ -172,6 +182,7 @@ final class GalleryOrganizer {
             }
         } catch (Exception ignored) {
         }
+        if (!readable) return MISSING;
         try {
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.RELATIVE_PATH, folder);
