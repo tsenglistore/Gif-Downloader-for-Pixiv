@@ -216,7 +216,34 @@ public final class UgoiraDownloader {
         return c;
     }
 
+    /** 網路暫時斷線（例如進電梯、切換 Wi-Fi）時自動重試的次數 */
+    static final int MAX_ATTEMPTS = 3;
+
+    /** 這種錯誤值得重試：連線被切斷、逾時、暫時找不到伺服器 */
+    static boolean isTransient(Throwable e) {
+        return e instanceof java.net.SocketException || e instanceof java.io.InterruptedIOException
+                || e instanceof java.net.UnknownHostException || e instanceof javax.net.ssl.SSLException
+                || (e instanceof IOException && !(e instanceof java.io.FileNotFoundException));
+    }
+
+    private static void waitBeforeRetry(int attempt) throws InterruptedException {
+        Thread.sleep(3000L * attempt); // 3 秒、6 秒
+    }
+
     private static JSONObject getJson(String url, long id, String cookie, boolean loggedIn) throws Exception {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return getJsonOnce(url, id, cookie, loggedIn);
+            } catch (UserFacingException e) {
+                throw e;
+            } catch (Exception e) {
+                if (attempt >= MAX_ATTEMPTS || !isTransient(e)) throw e;
+                waitBeforeRetry(attempt);
+            }
+        }
+    }
+
+    private static JSONObject getJsonOnce(String url, long id, String cookie, boolean loggedIn) throws Exception {
         HttpURLConnection c = open(url, "https://www.pixiv.net/artworks/" + id, cookie);
         c.setRequestProperty("Accept", "application/json");
         try {
@@ -246,7 +273,24 @@ public final class UgoiraDownloader {
     }
 
     /** 下載檔案，進度換算成 from~to 的百分比 */
+    /** 下載檔案；網路暫時斷線時自動重試（最多 3 次） */
     public static void downloadFile(String url, File dest, Listener listener, int from, int to) throws Exception {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                downloadFileOnce(url, dest, listener, from, to);
+                return;
+            } catch (UserFacingException e) {
+                throw e;
+            } catch (Exception e) {
+                if (attempt >= MAX_ATTEMPTS || !isTransient(e)) throw e;
+                listener.onProgress("網路中斷，" + (3 * attempt) + " 秒後重試（第 " + (attempt + 1) + " / "
+                        + MAX_ATTEMPTS + " 次）…", from);
+                waitBeforeRetry(attempt);
+            }
+        }
+    }
+
+    private static void downloadFileOnce(String url, File dest, Listener listener, int from, int to) throws Exception {
         File tmp = new File(dest.getPath() + ".part");
         HttpURLConnection c = open(url, "https://www.pixiv.net/", null);
         try {

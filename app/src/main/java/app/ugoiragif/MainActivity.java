@@ -29,6 +29,13 @@ public class MainActivity extends Activity {
     private int currentTab = -1;
 
     private DownloadPage downloadPage;
+    private int seenFinished = DownloadQueue.finishedCount;
+    private final Runnable historyRefresher = () -> {
+        if (seenFinished != DownloadQueue.finishedCount) {
+            seenFinished = DownloadQueue.finishedCount;
+            if (currentTab == TAB_HISTORY) historyPage.refresh();
+        }
+    };
     private HistoryPage historyPage;
     private ProfilePage profilePage;
 
@@ -63,6 +70,9 @@ public class MainActivity extends Activity {
             if (currentTab == TAB_HISTORY) historyPage.refresh();
         };
 
+        // 背景下載完成時，紀錄頁如果開著就重新整理
+        DownloadQueue.addListener(historyRefresher);
+
         selectTab(TAB_DOWNLOAD);
         handleShareIntent(getIntent());
     }
@@ -89,6 +99,7 @@ public class MainActivity extends Activity {
         profilePage.refresh();
         if (currentTab == TAB_HISTORY) historyPage.refresh();
         downloadPage.onResume();
+        downloadPage.refreshFromQueue(); // 回到 App 時顯示背景下載的最新狀態
         CloudBackup.syncIfStale(this, 30);
         // 更新到依「作者」分資料夾的版本後，自動整理一次舊檔案；之後每天最多檢查一次有沒有漏掉的檔案
         if (!organizing) {
@@ -165,6 +176,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         downloadPage.release();
+        DownloadQueue.removeListener(historyRefresher);
         CloudBackup.onChanged = null;
         super.onDestroy();
     }

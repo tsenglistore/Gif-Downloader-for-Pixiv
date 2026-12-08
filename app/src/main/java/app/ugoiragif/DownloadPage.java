@@ -59,7 +59,10 @@ final class DownloadPage {
     private PagesAdapter pagesAdapter;
     private String authorAvatarPath = "";
     private UgoiraPlayer player;
+    /** 正在讀取作品資訊／預覽（下載本身在背景佇列，不算） */
     private boolean busy;
+    private final TextView queueStatus;
+    private final Runnable queueListener = this::refreshFromQueue;
     private boolean visible = true;
     private boolean resumed = true;
 
@@ -87,6 +90,8 @@ final class DownloadPage {
         hqDesc = a.findViewById(R.id.hq_desc);
         progress = a.findViewById(R.id.progress);
         status = a.findViewById(R.id.status_text);
+        queueStatus = a.findViewById(R.id.queue_status);
+        DownloadQueue.addListener(queueListener);
 
         MainActivity.makeCircle(authorAvatar);
         pasteButton.setOnClickListener(v -> pasteFromClipboard());
@@ -204,12 +209,11 @@ final class DownloadPage {
                     a.runOnUiThread(() -> {
                         if (work != w) return;
                         busy = false;
-                        if (thenDownload) {
-                            startDownload();
-                        } else {
-                            updateSelection();
-                            setStatus("左右滑動可以看每一張，按「下載」存到相簿。", false, false);
-                        }
+                        updateSelection();
+                        setStatus("左右滑動可以看每一張，按「下載」存到相簿。", false, false);
+                        appliedFinal = null;
+                        refreshFromQueue();
+                        if (thenDownload) startDownload();
                     });
                     return;
                 }
@@ -230,12 +234,11 @@ final class DownloadPage {
                     progress.setProgress(0);
                     busy = false;
                     startPlayer();
-                    if (thenDownload) {
-                        startDownload();
-                    } else {
-                        setButtons(true, "下載 GIF");
-                        setStatus("確認是這個作品後，按「下載 GIF」存到相簿。", false, false);
-                    }
+                    setButtons(true, "下載 GIF");
+                    setStatus("確認是這個作品後，按「下載 GIF」存到相簿。", false, false);
+                    appliedFinal = null;
+                    refreshFromQueue();
+                    if (thenDownload) startDownload();
                 });
             } catch (Throwable e) {
                 String msg = describe(e);
@@ -329,7 +332,8 @@ final class DownloadPage {
         int c = selectedCount();
         selectCount.setText("已選 " + c + " / " + n + " 張");
         selectAll.setText(c == n ? "全不選" : "全選");
-        if (!busy) {
+        DownloadQueue.Job job = DownloadQueue.latestFor(work.id);
+        if (!busy && (job == null || !job.active())) {
             setButtons(c > 0, n == 1 ? "下載圖片" : (c == 0 ? "請勾選圖片" : "下載 " + c + " 張圖片"));
         }
     }
@@ -344,175 +348,77 @@ final class DownloadPage {
 
     // ------------------------------------------------------------------ 下載
 
+    /** 按「下載」：加入下載佇列，由背景服務處理（離開 App 也會繼續） */
     private void startDownload() {
         if (busy || work == null) return;
-        if (work.isUgoira()) startGifDownload();
-        else startImagesDownload();
-    }
-
-    private void startGifDownload() {
-        if (previewZip == null) return;
-        busy = true;
         UgoiraDownloader.WorkInfo w = work;
-        File preview = previewZip;
-        boolean hq = hqSwitch.isChecked();
-        String avatarPath = authorAvatarPath;
-        beginWork();
+        DownloadQueue.Job existing = DownloadQueue.latestFor(w.id);
+        if (existing != null && existing.active()) return;
+        DownloadQueue.Job job;
+        if (w.isUgoira()) {
+            if (previewZip == null) return;
+            job = new DownloadQueue.Job(w, hqSwitch.isChecked(), previewZip, null, authorAvatarPath);
+        } else {
+            if (checked == null || selectedCount() == 0) return;
+            List<UgoiraDownloader.PageInfo> selected = new ArrayList<>();
+            for (int i = 0; i < w.pages.size(); i++) if (checked[i]) selected.add(w.pages.get(i));
+            job = new DownloadQueue.Job(w, hqSwitch.isChecked(), null, selected, authorAvatarPath);
+        }
+        appliedFinal = null;
+        DownloadQueue.enqueue(a, job);
+        refreshFromQueue();
+    }
 
-        Context ctx = a.getApplicationContext();
-        UgoiraDownloader.Listener listener = progressListener();
-        new Thread(() -> {
-            File origZip = null;
-            try {
-                File zip = preview;
-                int from = 0;
-                if (hq && !w.originalSrc.equals(w.src)) {
-                    origZip = new File(ctx.getCacheDir(), "orig_" + w.id + ".zip");
-                    UgoiraDownloader.downloadFile(w.originalSrc, origZip, listener, 0, 30);
-                    zip = origZip;
-                    from = 30;
-                }
-                long time = System.currentTimeMillis();
-                File thumb = HistoryStore.thumbFile(ctx, w.id, time);
-                UgoiraDownloader.Result r = UgoiraDownloader.encodeToGallery(ctx, zip, w, hq, thumb, listener, from, 100);
+    /** 已經顯示過結果的工作（避免之後每次佇列更新都蓋掉按鈕文字） */
+    private DownloadQueue.Job appliedFinal;
 
-                HistoryStore.Record rec = baseRecord(w, time, hq, avatarPath);
-                rec.uri = r.uri.toString();
-                rec.width = r.width;
-                rec.height = r.height;
-                rec.frames = r.frameCount;
-                rec.bytes = r.bytes;
-                rec.thumbPath = thumb.exists() ? thumb.getAbsolutePath() : "";
-                HistoryStore.add(ctx, rec);
-                CloudBackup.requestSync(ctx);
-
-                String detail = r.width + "×" + r.height + "・" + r.frameCount + " 格・"
-                        + UgoiraDownloader.formatSize(r.bytes) + (hq ? "・高畫質" : "");
-                String note = hq && w.originalIsSmall()
-                        ? "\n這個作品原圖不超過 600px，尺寸和一般相同，但有抖色處理減少色帶。" : "";
-                String where = GalleryOrganizer.folderFor(w.userName).replaceFirst("^Pictures/", "");
-                a.runOnUiThread(() -> onDone("✓ 已存到相簿「" + where + "」\n" + detail + note, "再存一次"));
-            } catch (Throwable e) {
-                String msg = describe(e);
-                a.runOnUiThread(() -> onFailed(msg, "下載 GIF"));
-            } finally {
-                if (origZip != null) //noinspection ResultOfMethodCallIgnored
-                    origZip.delete();
+    /** 依下載佇列的狀態，更新上方的佇列列與這張作品卡片 */
+    void refreshFromQueue() {
+        updateQueueBar();
+        if (work == null || busy) return;
+        DownloadQueue.Job job = DownloadQueue.latestFor(work.id);
+        if (job == null) return;
+        switch (job.state) {
+            case DownloadQueue.WAITING: {
+                int ahead = DownloadQueue.aheadOf(job);
+                progress.setProgress(0);
+                setStatus(ahead > 0 ? "已加入下載佇列，前面還有 " + ahead + " 個。可以先貼下一個連結。"
+                        : "已加入下載佇列。", false, false);
+                setButtons(false, "排隊中…");
+                break;
             }
-        }, "save-gif").start();
+            case DownloadQueue.RUNNING:
+                progress.setProgress(job.percent);
+                setStatus(job.message + "\n離開 App 也會繼續下載，可以先貼下一個連結。", false, false);
+                setButtons(false, "下載中…");
+                break;
+            default:
+                if (appliedFinal == job) return;
+                appliedFinal = job;
+                boolean ok = job.state == DownloadQueue.DONE;
+                progress.setProgress(ok ? 100 : 0);
+                setStatus(job.result, !ok, ok);
+                if (ok) setButtons(true, "再存一次");
+                else if (work.isUgoira()) setButtons(true, "下載 GIF");
+                else updateSelection();
+        }
     }
 
-    private void startImagesDownload() {
-        if (checked == null || selectedCount() == 0) return;
-        busy = true;
-        UgoiraDownloader.WorkInfo w = work;
-        List<UgoiraDownloader.PageInfo> selected = new ArrayList<>();
-        for (int i = 0; i < w.pages.size(); i++) if (checked[i]) selected.add(w.pages.get(i));
-        boolean hq = hqSwitch.isChecked();
-        String avatarPath = authorAvatarPath;
-        beginWork();
-
-        Context ctx = a.getApplicationContext();
-        UgoiraDownloader.Listener listener = progressListener();
-        long time = System.currentTimeMillis();
-        new Thread(() -> {
-            List<UgoiraDownloader.SavedPage> saved;
-            String error = null;
-            try {
-                saved = UgoiraDownloader.savePages(ctx, w, selected, hq,
-                        page -> HistoryStore.pageThumbFile(ctx, w.id, time, page), listener);
-            } catch (UgoiraDownloader.PartialSaveException e) {
-                saved = e.saved;
-                error = describe(e.getCause() != null ? e.getCause() : e);
-            } catch (Throwable e) {
-                String msg = describe(e);
-                a.runOnUiThread(() -> onFailed(msg, "下載 " + selected.size() + " 張圖片"));
-                return;
-            }
-
-            // 存好的部分寫進紀錄（就算後面失敗，已存的也記下來）
-            HistoryStore.Record rec = baseRecord(w, time, hq, avatarPath);
-            rec.type = w.typeName();
-            long total = 0;
-            for (UgoiraDownloader.SavedPage sp : saved) {
-                rec.uris.add(sp.uri.toString());
-                rec.pageNums.add(sp.pageNum);
-                rec.mimes.add(sp.mime);
-                rec.pageThumbs.add(sp.thumb != null ? sp.thumb.getAbsolutePath() : "");
-                total += sp.bytes;
-            }
-            UgoiraDownloader.SavedPage first = saved.get(0);
-            rec.uri = rec.uris.get(0);
-            rec.thumbPath = rec.pageThumbs.get(0);
-            rec.width = first.width;
-            rec.height = first.height;
-            rec.frames = saved.size();
-            rec.bytes = total;
-            HistoryStore.add(ctx, rec);
-            CloudBackup.requestSync(ctx);
-
-            int n = saved.size();
-            String detail = n + " 張・" + UgoiraDownloader.formatSize(total) + (hq ? "・原圖" : "・1200px JPG");
-            String err = error;
-            a.runOnUiThread(() -> {
-                if (err == null) {
-                    String where = GalleryOrganizer.folderFor(w.userName).replaceFirst("^Pictures/", "");
-                    onDone("✓ 已存 " + n + " 張到相簿「" + where + "」\n" + detail, "再存一次");
-                } else {
-                    onFailed("已存 " + n + " / " + selected.size() + " 張，其餘失敗：" + err, "再試一次");
-                }
-            });
-        }, "save-images").start();
-    }
-
-    private HistoryStore.Record baseRecord(UgoiraDownloader.WorkInfo w, long time, boolean hq, String avatarPath) {
-        HistoryStore.Record rec = new HistoryStore.Record();
-        rec.id = w.id;
-        rec.time = time;
-        rec.title = w.title;
-        rec.userId = w.userId;
-        rec.userName = w.userName;
-        rec.hq = hq;
-        rec.r18 = w.isR18();
-        rec.avatarPath = avatarPath;
-        return rec;
-    }
-
-    private UgoiraDownloader.Listener progressListener() {
-        return (msg, p) -> a.runOnUiThread(() -> {
-            status.setText(msg);
-            progress.setProgress(p);
-        });
-    }
-
-    private void beginWork() {
-        setButtons(false, "處理中…");
-        hqSwitch.setEnabled(false);
-        selectAll.setEnabled(false);
-        setStatus("準備中…", false, false);
-        progress.setProgress(0);
-        a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-    }
-
-    private void endWork() {
-        busy = false;
-        a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        hqSwitch.setEnabled(true);
-        selectAll.setEnabled(true);
-    }
-
-    private void onDone(String msg, String buttonText) {
-        endWork();
-        progress.setProgress(100);
-        setButtons(true, buttonText);
-        setStatus(msg, false, true);
-    }
-
-    private void onFailed(String msg, String buttonText) {
-        endWork();
-        progress.setProgress(0);
-        setButtons(true, buttonText);
-        setStatus(msg, true, false);
+    private void updateQueueBar() {
+        DownloadQueue.Job run = DownloadQueue.running();
+        int waiting = DownloadQueue.waitingCount();
+        if (run == null && waiting == 0) {
+            queueStatus.setVisibility(View.GONE);
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        if (run != null) {
+            String t = run.work.title.isEmpty() ? "作品 " + run.work.id : run.work.title;
+            sb.append("背景下載中：").append(t).append("（").append(run.percent).append("%）");
+        }
+        if (waiting > 0) sb.append(sb.length() > 0 ? "・" : "").append("排隊中 ").append(waiting).append(" 個");
+        queueStatus.setText(sb.toString());
+        queueStatus.setVisibility(View.VISIBLE);
     }
 
     // ------------------------------------------------------------------ 動圖播放控制
@@ -548,6 +454,7 @@ final class DownloadPage {
     }
 
     void release() {
+        DownloadQueue.removeListener(queueListener);
         stopPlayer();
     }
 
@@ -588,6 +495,8 @@ final class DownloadPage {
             boolean ours = n.startsWith("preview_") || n.startsWith("orig_") || n.startsWith("ugoira_")
                     || n.startsWith("page_") || n.startsWith("save_");
             boolean keep = n.equals("preview_" + keepId + ".zip") || n.startsWith("page_" + keepId + "_");
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(?:preview|orig|page|save|ugoira)_(\\d+)").matcher(n);
+            if (m.find() && DownloadQueue.isActive(Long.parseLong(m.group(1)))) keep = true;
             if (ours && !keep) {
                 //noinspection ResultOfMethodCallIgnored
                 f.delete();

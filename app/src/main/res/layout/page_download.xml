@@ -63,6 +63,25 @@
                     android:textColor="#FFFFFF" />
             </LinearLayout>
 
+            <!-- 背景下載佇列狀態 -->
+            <TextView
+                android:id="@+id/queue_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_input"
+                android:drawableStart="@drawable/ic_download"
+                android:drawablePadding="8dp"
+                android:drawableTint="@color/accent"
+                android:gravity="center_vertical"
+                android:paddingStart="12dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="8dp"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/input_status"
                 android:layout_width="match_parent"
