@@ -130,6 +130,21 @@ final class HistoryPage {
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         clp.bottomMargin = pad * 4;
         root.addView(counter, clp);
+        // 全螢幕會畫到手機底部導覽列下面：頁碼放在導覽列上方
+        int gap = Math.round(16 * a.getResources().getDisplayMetrics().density);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int bottom;
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                bottom = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout()).bottom;
+            } else {
+                bottom = insets.getSystemWindowInsetBottom();
+            }
+            FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) counter.getLayoutParams();
+            p.bottomMargin = bottom + gap;
+            counter.setLayoutParams(p);
+            return insets;
+        });
 
         int n = r.pageCount();
         int maxSize = Math.max(a.getResources().getDisplayMetrics().widthPixels,
