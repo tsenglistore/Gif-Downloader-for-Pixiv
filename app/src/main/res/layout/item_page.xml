@@ -25,10 +25,8 @@
         android:layout_height="44dp"
         android:layout_gravity="top|end"
         android:layout_margin="10dp"
-        android:background="@drawable/bg_check"
-        android:buttonTint="#FFFFFF"
+        android:background="@drawable/bg_page_check"
+        android:button="@null"
         android:contentDescription="選取這張"
-        android:gravity="center"
-        android:paddingStart="8dp"
         android:visibility="gone" />
 </FrameLayout>

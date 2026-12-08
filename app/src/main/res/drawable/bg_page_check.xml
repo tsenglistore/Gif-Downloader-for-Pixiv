@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 預覽圖右上角的勾選框：深色圓底＋置中的方框圖示 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true">
+        <layer-list>
+            <item><shape android:shape="oval"><solid android:color="#80000000" /></shape></item>
+            <item android:gravity="center" android:width="26dp" android:height="26dp" android:drawable="@drawable/ic_check_box_on" />
+        </layer-list>
+    </item>
+    <item>
+        <layer-list>
+            <item><shape android:shape="oval"><solid android:color="#80000000" /></shape></item>
+            <item android:gravity="center" android:width="26dp" android:height="26dp" android:drawable="@drawable/ic_check_box_off" />
+        </layer-list>
+    </item>
+</selector>
