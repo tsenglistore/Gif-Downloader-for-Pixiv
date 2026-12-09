@@ -352,13 +352,28 @@ final class HistoryPage {
         }
     }
 
+    /** 優先用 pixiv App 開啟；沒裝 pixiv App 才用瀏覽器 */
     private void openOnPixiv(HistoryStore.Record r) {
+        String web = "https://www.pixiv.net/artworks/" + r.id;
+        String[] appUris = {"pixiv://illusts/" + r.id, web};
+        for (String u : appUris) {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
+            i.setPackage(PIXIV_PACKAGE);
+            try {
+                a.startActivity(i);
+                return;
+            } catch (ActivityNotFoundException | SecurityException ignored) {
+            }
+        }
         try {
-            a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.pixiv.net/artworks/" + r.id)));
+            a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(web)));
+            Toast.makeText(a, "沒有安裝 pixiv App，改用瀏覽器開啟", Toast.LENGTH_SHORT).show();
         } catch (ActivityNotFoundException e) {
-            Toast.makeText(a, "找不到瀏覽器", Toast.LENGTH_SHORT).show();
+            Toast.makeText(a, "找不到可以開啟的 App", Toast.LENGTH_SHORT).show();
         }
     }
+
+    private static final String PIXIV_PACKAGE = "jp.pxv.android";
 
     private void confirmDeleteFile(HistoryStore.Record r) {
         int n = r.pageCount();
