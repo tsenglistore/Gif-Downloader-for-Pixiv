@@ -15,20 +15,20 @@ android {
         versionName "1.0.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
     }
 
-    // 用專案裡固定的測試金鑰簽名，之後重新編譯的新版可以直接覆蓋安裝
+    // 簽名金鑰不放在 repo 裡：編譯時由 GitHub Secrets 還原成 app/release.p12
     signingConfigs {
-        debug {
-            storeFile file('debug.keystore')
-            storePassword 'android'
-            keyAlias 'androiddebugkey'
-            keyPassword 'android'
+        release {
+            storeFile file('release.p12')
+            storePassword System.getenv('SIGNING_PASSWORD')
+            keyAlias 'tsenglistore'
+            keyPassword System.getenv('SIGNING_PASSWORD')
         }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
         }
     }
 
