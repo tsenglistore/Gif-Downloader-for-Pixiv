@@ -29,6 +29,7 @@ final class DownloadQueue {
         volatile int percent;
         volatile String result = "";                        // 完成或失敗的訊息
         volatile String retryLabel = "下載";                 // 失敗後按鈕要顯示的字
+        volatile List<Integer> savedPageNums;               // 插畫：實際存好的頁碼
 
         Job(UgoiraDownloader.WorkInfo work, boolean hq, File previewZip,
             List<UgoiraDownloader.PageInfo> pages, String avatarPath) {
@@ -207,6 +208,9 @@ final class DownloadQueue {
             rec.pageThumbs.add(sp.thumb != null ? sp.thumb.getAbsolutePath() : "");
             total += sp.bytes;
         }
+        List<Integer> nums = new ArrayList<>();
+        for (UgoiraDownloader.SavedPage sp : saved) nums.add(sp.pageNum);
+        job.savedPageNums = nums;
         UgoiraDownloader.SavedPage first = saved.get(0);
         rec.uri = rec.uris.get(0);
         rec.thumbPath = rec.pageThumbs.get(0);

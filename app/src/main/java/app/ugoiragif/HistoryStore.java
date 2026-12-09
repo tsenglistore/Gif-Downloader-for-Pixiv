@@ -287,6 +287,27 @@ final class HistoryStore {
         save(ctx, list);
     }
 
+    /** 把紀錄裡的檔案位置換掉（清除重複檔案後，指向保留的那份）；所有帳號的紀錄都改 */
+    static synchronized void remapUris(Context ctx, java.util.Map<String, String> map) {
+        File[] files = ctx.getFilesDir().listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            String n = f.getName();
+            if (!n.startsWith("history") || !n.endsWith(".json")) continue;
+            List<Record> list = loadFile(f);
+            boolean changed = false;
+            for (Record r : list) {
+                String u = map.get(r.uri);
+                if (u != null) { r.uri = u; changed = true; }
+                for (int i = 0; i < r.uris.size(); i++) {
+                    String v = map.get(r.uris.get(i));
+                    if (v != null) { r.uris.set(i, v); changed = true; }
+                }
+            }
+            if (changed) saveFile(ctx, f, list);
+        }
+    }
+
     static synchronized void clear(Context ctx) {
         for (Record r : load(ctx)) deleteThumb(r);
         save(ctx, new ArrayList<>());

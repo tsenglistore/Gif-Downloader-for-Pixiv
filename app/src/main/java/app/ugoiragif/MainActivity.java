@@ -101,12 +101,57 @@ public class MainActivity extends Activity {
         downloadPage.onResume();
         downloadPage.refreshFromQueue(); // 回到 App 時顯示背景下載的最新狀態
         CloudBackup.syncIfStale(this, 30);
+        if (!organizing) runDedupe();
         // 更新到依「作者」分資料夾的版本後，自動整理一次舊檔案；之後每天最多檢查一次有沒有漏掉的檔案
         if (!organizing) {
             boolean first = !prefs().getBoolean("organized_v3", false);
             long last = prefs().getLong("organize_checked", 0);
             if (first || System.currentTimeMillis() - last > 24 * 60 * 60 * 1000L) runOrganize(first);
         }
+    }
+
+    // ------------------------------------------------------------------ 清除重複的圖片（只做一次）
+
+    private static final int REQ_PHOTOS_DEDUPE = 4302;
+    private boolean deduping;
+
+    private void runDedupe() {
+        if (deduping || prefs().getBoolean("dedup_v1", false)) return;
+        deduping = true;
+        // 要能看到相簿裡所有 Pixiv 檔案（包含重裝 App 前存的），才找得到全部的重複
+        if (!SavedFiles.canSeeAllPhotos(this)) {
+            requestPermissions(new String[]{SavedFiles.photoPermission()}, REQ_PHOTOS_DEDUPE);
+            return;
+        }
+        findDuplicates();
+    }
+
+    private void findDuplicates() {
+        SavedFiles.findDuplicates(this, dups -> {
+            if (isFinishing()) { deduping = false; return; }
+            if (dups.isEmpty()) {
+                finishDedupe();
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("清除重複的圖片")
+                    .setMessage("相簿裡有 " + dups.size() + " 個重複的檔案（同一張圖存了好幾份）。\n\n"
+                            + "要刪掉多出來的、每張只留一份嗎？會保留檔案最大（畫質最好）的那份。")
+                    .setCancelable(false)
+                    .setNegativeButton("保留", (d, w) -> finishDedupe())
+                    .setPositiveButton("刪除重複", (d, w) -> SavedFiles.delete(this, dups, n -> {
+                        Toast.makeText(this, n > 0 ? "已刪除 " + n + " 個重複的檔案" : "沒有刪除任何檔案",
+                                Toast.LENGTH_LONG).show();
+                        finishDedupe();
+                        if (currentTab == TAB_HISTORY) historyPage.refresh();
+                    }))
+                    .show();
+        });
+    }
+
+    private void finishDedupe() {
+        deduping = false;
+        prefs().edit().putBoolean("dedup_v1", true).apply();
     }
 
     // ------------------------------------------------------------------ 整理相簿資料夾
@@ -153,6 +198,7 @@ public class MainActivity extends Activity {
                     : "已取消，明天打開 App 時會再問你一次";
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
         })) return;
+        if (SavedFiles.handleActivityResult(this, requestCode, resultCode, data)) return;
         if (!CloudBackup.handleActivityResult(this, requestCode, resultCode, data)) {
             super.onActivityResult(requestCode, resultCode, data);
         }
@@ -160,6 +206,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == REQ_PHOTOS_DEDUPE) {
+            findDuplicates(); // 沒給權限也照樣清 App 自己存的檔案
+            return;
+        }
         if (requestCode == HistoryPage.REQ_PHOTOS) {
             boolean granted = grantResults.length > 0
                     && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;

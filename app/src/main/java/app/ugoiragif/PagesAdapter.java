@@ -26,6 +26,13 @@ final class PagesAdapter extends RecyclerView.Adapter<PagesAdapter.VH> {
     private final Binder binder;
     /** null = 不顯示勾選框 */
     private final boolean[] checked;
+    /** 已經存過的頁面（顯示「已存過」標籤）；null = 不顯示 */
+    private boolean[] saved;
+
+    void setSaved(boolean[] saved) {
+        this.saved = saved;
+        notifyDataSetChanged();
+    }
     private final Runnable onCheckedChanged;
     private final OnPageClick onClick;
 
@@ -41,12 +48,14 @@ final class PagesAdapter extends RecyclerView.Adapter<PagesAdapter.VH> {
         final ImageView image;
         final ProgressBar loading;
         final CheckBox check;
+        final android.widget.TextView savedTag;
 
         VH(View v) {
             super(v);
             image = v.findViewById(R.id.page_image);
             loading = v.findViewById(R.id.page_loading);
             check = v.findViewById(R.id.page_check);
+            savedTag = v.findViewById(R.id.page_saved);
         }
     }
 
@@ -59,6 +68,7 @@ final class PagesAdapter extends RecyclerView.Adapter<PagesAdapter.VH> {
     @Override
     public void onBindViewHolder(@NonNull VH h, int position) {
         binder.bind(h.image, h.loading, position);
+        h.savedTag.setVisibility(saved != null && position < saved.length && saved[position] ? View.VISIBLE : View.GONE);
         if (checked != null && count > 1) {
             h.check.setVisibility(View.VISIBLE);
             h.check.setOnCheckedChangeListener(null);

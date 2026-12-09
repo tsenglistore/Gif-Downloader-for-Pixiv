@@ -1,5 +1,6 @@
 package app.ugoiragif;
 
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -185,7 +186,11 @@ final class DownloadPage {
         new Thread(() -> {
             try {
                 UgoiraDownloader.WorkInfo w = UgoiraDownloader.fetchWork(id, cookie);
-                a.runOnUiThread(() -> fillCard(w));
+                java.util.Set<Integer> saved = SavedFiles.savedPages(ctx, id);
+                a.runOnUiThread(() -> {
+                    savedPages = saved;
+                    fillCard(w);
+                });
 
                 // 作者頭像
                 Bitmap av = UgoiraDownloader.fetchBitmap(w.authorImageUrl, 160);
@@ -210,7 +215,7 @@ final class DownloadPage {
                         if (work != w) return;
                         busy = false;
                         updateSelection();
-                        setStatus("左右滑動可以看每一張，按「下載」存到相簿。", false, false);
+                        setStatus(savedHint(w), false, false);
                         appliedFinal = null;
                         refreshFromQueue();
                         if (thenDownload) startDownload();
@@ -235,7 +240,8 @@ final class DownloadPage {
                     busy = false;
                     startPlayer();
                     setButtons(true, "下載 GIF");
-                    setStatus("確認是這個作品後，按「下載 GIF」存到相簿。", false, false);
+                    setStatus(savedPages.contains(SavedFiles.GIF) ? "✓ 這個動圖已經存過了。"
+                            : "確認是這個作品後，按「下載 GIF」存到相簿。", false, false);
                     appliedFinal = null;
                     refreshFromQueue();
                     if (thenDownload) startDownload();
@@ -282,7 +288,11 @@ final class DownloadPage {
         workImage.setVisibility(View.GONE);
         workPager.setVisibility(View.VISIBLE);
         checked = new boolean[n];
-        java.util.Arrays.fill(checked, true);
+        boolean[] savedFlags = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            savedFlags[i] = savedPages.contains(w.pages.get(i).index);
+            checked[i] = !savedFlags[i]; // 存過的預設不勾，只存還沒存過的
+        }
         int maxSize = a.getResources().getDisplayMetrics().widthPixels;
         Context ctx = a.getApplicationContext();
         pagesAdapter = new PagesAdapter(n, (image, loading, pos) -> {
@@ -291,6 +301,7 @@ final class DownloadPage {
             a.images.loadRemote(image, pg.regular, UgoiraDownloader.previewPageFile(ctx, w.id, pg.index), maxSize,
                     () -> loading.setVisibility(View.GONE));
         }, checked, this::updateSelection, null);
+        pagesAdapter.setSaved(savedFlags);
         workPager.setAdapter(pagesAdapter);
         workPager.setCurrentItem(0, false);
         pageIndicator.setVisibility(n > 1 ? View.VISIBLE : View.GONE);
@@ -364,6 +375,56 @@ final class DownloadPage {
             for (int i = 0; i < w.pages.size(); i++) if (checked[i]) selected.add(w.pages.get(i));
             job = new DownloadQueue.Job(w, hqSwitch.isChecked(), null, selected, authorAvatarPath);
         }
+        enqueueChecked(w, job);
+    }
+
+    /** 這個作品已經存過的頁碼（動圖是 SavedFiles.GIF） */
+    private java.util.Set<Integer> savedPages = new java.util.HashSet<>();
+
+    private String savedHint(UgoiraDownloader.WorkInfo w) {
+        int n = w.pages.size(), s = 0;
+        for (UgoiraDownloader.PageInfo p : w.pages) if (savedPages.contains(p.index)) s++;
+        if (s == 0) return "左右滑動可以看每一張，按「下載」存到相簿。";
+        if (s == n) return n == 1 ? "✓ 這張圖已經存過了。" : "✓ 這個作品的 " + n + " 張都已經存過了。";
+        return "其中 " + s + " 張已經存過（標示「已存過」，預設不勾），按「下載」只會存還沒存過的。";
+    }
+
+    /** 有已經存過的就先問；沒有就直接加入佇列 */
+    private void enqueueChecked(UgoiraDownloader.WorkInfo w, DownloadQueue.Job job) {
+        if (w.isUgoira()) {
+            if (!savedPages.contains(SavedFiles.GIF)) { enqueue(job); return; }
+            new AlertDialog.Builder(a)
+                    .setTitle("已經存過了")
+                    .setMessage("這個動圖已經存在相簿裡了，要再存一份嗎？")
+                    .setNegativeButton("略過", null)
+                    .setPositiveButton("仍要再存一份", (d, x) -> enqueue(job))
+                    .show();
+            return;
+        }
+        List<UgoiraDownloader.PageInfo> fresh = new ArrayList<>();
+        for (UgoiraDownloader.PageInfo p : job.pages) if (!savedPages.contains(p.index)) fresh.add(p);
+        int dup = job.pages.size() - fresh.size();
+        if (dup == 0) { enqueue(job); return; }
+        AlertDialog.Builder b = new AlertDialog.Builder(a).setTitle("已經存過了");
+        if (fresh.isEmpty()) {
+            b.setMessage(dup == 1 ? "勾選的圖片已經存在相簿裡了，要再存一份嗎？"
+                            : "勾選的 " + dup + " 張都已經存在相簿裡了，要再存一份嗎？")
+                    .setNegativeButton("略過", null)
+                    .setPositiveButton("仍要再存一份", (d, x) -> enqueue(job));
+        } else {
+            b.setMessage("勾選的 " + job.pages.size() + " 張裡，有 " + dup + " 張已經存過了。")
+                    .setNeutralButton("取消", null)
+                    .setNegativeButton("全部再存", (d, x) -> enqueue(job))
+                    .setPositiveButton("只存沒存過的 " + fresh.size() + " 張", (d, x) -> enqueue(
+                            new DownloadQueue.Job(w, job.hq, null, fresh, job.avatarPath)));
+        }
+        b.show();
+    }
+
+    private void enqueue(DownloadQueue.Job job) {
+        if (work == null || work.id != job.work.id) return;
+        DownloadQueue.Job existing = DownloadQueue.latestFor(job.work.id);
+        if (existing != null && existing.active()) return;
         appliedFinal = null;
         DownloadQueue.enqueue(a, job);
         refreshFromQueue();
@@ -396,11 +457,26 @@ final class DownloadPage {
                 if (appliedFinal == job) return;
                 appliedFinal = job;
                 boolean ok = job.state == DownloadQueue.DONE;
+                markSaved(job);
                 progress.setProgress(ok ? 100 : 0);
                 setStatus(job.result, !ok, ok);
                 if (ok) setButtons(true, "再存一次");
                 else if (work.isUgoira()) setButtons(true, "下載 GIF");
                 else updateSelection();
+        }
+    }
+
+    /** 下載完成（或部分完成）的頁面記成「已存過」 */
+    private void markSaved(DownloadQueue.Job job) {
+        if (job.work.isUgoira()) {
+            if (job.state == DownloadQueue.DONE) savedPages.add(SavedFiles.GIF);
+        } else if (job.savedPageNums != null) {
+            savedPages.addAll(job.savedPageNums);
+        }
+        if (pagesAdapter != null && work != null && !work.isUgoira()) {
+            boolean[] f = new boolean[work.pages.size()];
+            for (int i = 0; i < f.length; i++) f[i] = savedPages.contains(work.pages.get(i).index);
+            pagesAdapter.setSaved(f);
         }
     }
 
