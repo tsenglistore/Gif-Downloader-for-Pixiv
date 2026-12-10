@@ -54,6 +54,8 @@ final class WorkViewer {
     private final float dp;
     private final int screenW, screenH;
     private int current;
+    /** 從 ⋮ 選單移除紀錄或刪除檔案後關閉 */
+    private boolean removedOrDeleted;
     private List<int[]> sizes;      // 每張的寬高（上下滑動模式先算好高度，捲動時不跳動）
 
     static void open(MainActivity a, GalleryPage.Work w, int start, Runnable onClose) {
@@ -114,9 +116,21 @@ final class WorkViewer {
         tools.addView(modeButton, mlp);
         root.addView(tools, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
 
+        // 右上：⋮ 選單＋關閉
+        LinearLayout right = new LinearLayout(a);
+        right.setOrientation(LinearLayout.HORIZONTAL);
+        ImageButton more = roundButton(R.drawable.ic_more, "更多");
+        more.setOnClickListener(v -> GalleryPage.showMenu(a, v, work, false, () -> {
+            removedOrDeleted = true;
+            dialog.dismiss();
+        }));
+        right.addView(more, new LinearLayout.LayoutParams(px(44), px(44)));
         ImageButton close = roundButton(R.drawable.ic_close, "關閉");
         close.setOnClickListener(v -> dialog.dismiss());
-        root.addView(close, new FrameLayout.LayoutParams(px(44), px(44), Gravity.TOP | Gravity.END));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(px(44), px(44));
+        clp.leftMargin = px(10);
+        right.addView(close, clp);
+        root.addView(right, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
 
         // 全螢幕會畫到狀態列與導覽列下面：按鈕往下、頁碼往上避開
         int gap = px(12);
@@ -131,10 +145,10 @@ final class WorkViewer {
                 top = insets.getSystemWindowInsetTop();
                 bottom = insets.getSystemWindowInsetBottom();
             }
-            FrameLayout.LayoutParams p1 = (FrameLayout.LayoutParams) close.getLayoutParams();
+            FrameLayout.LayoutParams p1 = (FrameLayout.LayoutParams) right.getLayoutParams();
             p1.topMargin = top + gap;
             p1.rightMargin = gap;
-            close.setLayoutParams(p1);
+            right.setLayoutParams(p1);
             FrameLayout.LayoutParams p2 = (FrameLayout.LayoutParams) tools.getLayoutParams();
             p2.topMargin = top + gap;
             p2.leftMargin = gap;

@@ -207,6 +207,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
         })) return;
         if (SavedFiles.handleActivityResult(this, requestCode, resultCode, data)) return;
+        if (WorkActions.handleActivityResult(this, requestCode, resultCode)) return;
         if (!CloudBackup.handleActivityResult(this, requestCode, resultCode, data)) {
             super.onActivityResult(requestCode, resultCode, data);
         }

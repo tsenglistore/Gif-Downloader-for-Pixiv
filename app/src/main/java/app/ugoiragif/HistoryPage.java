@@ -317,91 +317,28 @@ final class HistoryPage {
 
     // ------------------------------------------------------------------ ⋮ 選單
 
-    private void showMenu(View anchor, HistoryStore.Record r, int page) {
+    private void showMenu(View anchor, HistoryStore.Record r) {
         PopupMenu menu = new PopupMenu(a, anchor);
         int n = r.pageCount();
-        menu.getMenu().add(0, 1, 0, n > 1 ? "用其他 App 開啟這一張" : "用其他 App 開啟");
-        menu.getMenu().add(0, 2, 1, "在 pixiv 查看作品");
-        menu.getMenu().add(0, 3, 2, "從紀錄移除");
-        menu.getMenu().add(0, 4, 3, r.isIllust() ? (n > 1 ? "刪除圖片檔案（" + n + " 張）" : "刪除圖片檔案") : "刪除 GIF 檔案");
+        menu.getMenu().add(0, 2, 0, "在 pixiv 查看作品");
+        menu.getMenu().add(0, 3, 1, "從紀錄移除");
+        menu.getMenu().add(0, 4, 2, r.isIllust() ? (n > 1 ? "刪除圖片檔案（" + n + " 張）" : "刪除圖片檔案") : "刪除 GIF 檔案");
+        List<Long> times = java.util.Collections.singletonList(r.time);
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
-                case 1: openWith(r, page); break;
-                case 2: openOnPixiv(r); break;
-                case 3:
-                    HistoryStore.remove(a, r.time);
-                    CloudBackup.requestSync(a);
-                    refresh();
+                case 2: WorkActions.openOnPixiv(a, r.id); break;
+                case 3: WorkActions.confirmRemove(a, r.title, times, this::refresh); break;
+                case 4: {
+                    List<String> uris = new ArrayList<>();
+                    for (int k = 0; k < n; k++) uris.add(r.uriAt(k));
+                    WorkActions.confirmDelete(a, r.title, !r.isIllust(), uris, times, this::refresh);
                     break;
-                case 4: confirmDeleteFile(r); break;
+                }
                 default: return false;
             }
             return true;
         });
         menu.show();
-    }
-
-    private void openWith(HistoryStore.Record r, int page) {
-        Intent i = new Intent(Intent.ACTION_VIEW);
-        i.setDataAndType(Uri.parse(r.uriAt(page)), r.mimeAt(page));
-        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try {
-            a.startActivity(Intent.createChooser(i, "開啟檔案"));
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(a, "找不到可以開啟的 App", Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    /** 優先用 pixiv App 開啟；沒裝 pixiv App 才用瀏覽器 */
-    private void openOnPixiv(HistoryStore.Record r) {
-        String web = "https://www.pixiv.net/artworks/" + r.id;
-        String[] appUris = {"pixiv://illusts/" + r.id, web};
-        for (String u : appUris) {
-            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
-            i.setPackage(PIXIV_PACKAGE);
-            try {
-                a.startActivity(i);
-                return;
-            } catch (ActivityNotFoundException | SecurityException ignored) {
-            }
-        }
-        try {
-            a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(web)));
-            Toast.makeText(a, "沒有安裝 pixiv App，改用瀏覽器開啟", Toast.LENGTH_SHORT).show();
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(a, "找不到可以開啟的 App", Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    private static final String PIXIV_PACKAGE = "jp.pxv.android";
-
-    private void confirmDeleteFile(HistoryStore.Record r) {
-        int n = r.pageCount();
-        new AlertDialog.Builder(a)
-                .setTitle(r.isIllust() ? "刪除圖片？" : "刪除 GIF？")
-                .setMessage("會從相簿刪除「" + r.title + "」" + (n > 1 ? "的 " + n + " 張圖片" : "")
-                        + "，而且無法復原。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("刪除", (d, w) -> {
-                    int failed = 0;
-                    for (int i = 0; i < n; i++) {
-                        try {
-                            a.getContentResolver().delete(Uri.parse(r.uriAt(i)), null, null);
-                        } catch (SecurityException e) {
-                            failed++;
-                        } catch (Exception ignored) {
-                            // 檔案本來就不在了
-                        }
-                    }
-                    if (failed > 0) {
-                        Toast.makeText(a, "有 " + failed + " 個檔案沒有權限刪除，請到相簿手動刪除。", Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    HistoryStore.remove(a, r.time);
-                    CloudBackup.requestSync(a);
-                    refresh();
-                })
-                .show();
     }
 
     // ------------------------------------------------------------------ 清單
@@ -491,7 +428,7 @@ final class HistoryPage {
                         + UgoiraDownloader.formatSize(r.bytes));
             }
 
-            h.more.setOnClickListener(x -> showMenu(x, r, h.pager.getCurrentItem()));
+            h.more.setOnClickListener(x -> showMenu(x, r));
             return v;
         }
     }

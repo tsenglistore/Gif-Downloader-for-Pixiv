@@ -38,6 +38,9 @@ final class GalleryPage {
         String gifUri;                                   // 動圖
         final List<String> uris = new ArrayList<>();     // 插畫／漫畫，依頁碼排序
         final List<String> thumbs = new ArrayList<>();
+        /** 這個作品的所有紀錄（移除／刪除時一起處理）與所有存過的檔案 */
+        final List<Long> times = new ArrayList<>();
+        final java.util.LinkedHashSet<String> allUris = new java.util.LinkedHashSet<>();
 
         boolean isGif() { return gifUri != null; }
         int pageCount() { return isGif() ? 1 : uris.size(); }
@@ -100,11 +103,7 @@ final class GalleryPage {
         });
         grid.setOnItemClickListener((p, v, pos, id) -> openWork(gridItems.get(pos)));
         grid.setOnItemLongClickListener((p, v, pos, id) -> {
-            Work w = gridItems.get(pos);
-            boolean fav = FavoritesStore.toggle(a, w.id);
-            Toast.makeText(a, fav ? "已加入我的最愛" : "已從我的最愛移除", Toast.LENGTH_SHORT).show();
-            if (mode == MODE_FAVS) refresh();
-            else workAdapter.notifyDataSetChanged();
+            showMenu(v, gridItems.get(pos), true, this::refresh);
             return true;
         });
         tabAuthors.setOnClickListener(v -> {
@@ -214,10 +213,41 @@ final class GalleryPage {
             return;
         } catch (Exception ignored) {
         }
-        WorkViewer.open(a, w, 0, () -> {
-            if (mode == MODE_FAVS) render();
-            else workAdapter.notifyDataSetChanged();
+        WorkViewer.open(a, w, 0, this::refresh);
+    }
+
+    /** 作品選單：收藏（長按時）、在 pixiv 查看、從紀錄移除、刪除檔案。changed = 移除／刪除後要做的事 */
+    static void showMenu(MainActivity a, View anchor, Work w, boolean withFav, Runnable changed) {
+        android.widget.PopupMenu menu = new android.widget.PopupMenu(a, anchor);
+        if (withFav) {
+            menu.getMenu().add(0, 1, 0, FavoritesStore.isFavorite(a, w.id) ? "從我的最愛移除" : "加入我的最愛");
+        }
+        menu.getMenu().add(0, 2, 1, "在 pixiv 查看作品");
+        menu.getMenu().add(0, 3, 2, "從紀錄移除");
+        int n = w.allUris.size();
+        menu.getMenu().add(0, 4, 3, w.isGif() ? "刪除 GIF 檔案" : (n > 1 ? "刪除圖片檔案（" + n + " 張）" : "刪除圖片檔案"));
+        String title = w.title.isEmpty() ? "（無標題）" : w.title;
+        menu.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 1: {
+                    boolean fav = FavoritesStore.toggle(a, w.id);
+                    Toast.makeText(a, fav ? "已加入我的最愛" : "已從我的最愛移除", Toast.LENGTH_SHORT).show();
+                    changed.run();
+                    break;
+                }
+                case 2: WorkActions.openOnPixiv(a, w.id); break;
+                case 3: WorkActions.confirmRemove(a, title, w.times, changed); break;
+                case 4: WorkActions.confirmDelete(a, title, w.isGif(), new ArrayList<>(w.allUris), w.times, changed);
+                    break;
+                default: return false;
+            }
+            return true;
         });
+        menu.show();
+    }
+
+    private void showMenu(View anchor, Work w, boolean withFav, Runnable changed) {
+        showMenu(a, anchor, w, withFav, changed);
     }
 
     static final int REQ_PHOTOS = 4303;
@@ -252,6 +282,11 @@ final class GalleryPage {
                 works.put(r.id, w);
             }
             if (w.avatarPath.isEmpty()) w.avatarPath = r.avatarPath;
+            w.times.add(r.time);
+            for (int i = 0; i < r.pageCount(); i++) {
+                String u = r.uriAt(i);
+                if (u != null && !u.isEmpty()) w.allUris.add(u);
+            }
             if (!r.isIllust()) {
                 if (w.gifUri == null && !r.uri.isEmpty()) {
                     w.gifUri = r.uri;
