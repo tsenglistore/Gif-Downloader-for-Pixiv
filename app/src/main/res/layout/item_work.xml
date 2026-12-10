@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 鑑賞頁格狀：一個作品（高度在程式裡設成正方形） -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="120dp"
+    android:background="@color/media_bg">
+
+    <ImageView
+        android:id="@+id/work_thumb"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <ImageView
+        android:id="@+id/work_fav"
+        android:layout_width="26dp"
+        android:layout_height="26dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="4dp"
+        android:background="@drawable/bg_counter"
+        android:importantForAccessibility="no"
+        android:padding="5dp"
+        android:src="@drawable/ic_heart"
+        android:tint="#FF4060"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/work_badge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_margin="4dp"
+        android:background="@drawable/bg_counter"
+        android:paddingStart="7dp"
+        android:paddingTop="1dp"
+        android:paddingEnd="7dp"
+        android:paddingBottom="1dp"
+        android:textColor="#FFFFFF"
+        android:textSize="11sp"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/work_r18"
+        style="@style/R18Badge"
+        android:layout_gravity="top|start"
+        android:layout_margin="4dp"
+        android:visibility="gone" />
+</FrameLayout>

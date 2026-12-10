@@ -35,6 +35,7 @@
         android:layout_weight="1">
 
         <include layout="@layout/page_download" />
+        <include layout="@layout/page_gallery" />
         <include layout="@layout/page_history" />
         <include layout="@layout/page_profile" />
     </FrameLayout>
@@ -52,6 +53,13 @@
             style="@style/NavItem">
             <ImageView style="@style/NavIcon" android:src="@drawable/ic_download" />
             <TextView style="@style/NavText" android:text="下載" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/nav_gallery"
+            style="@style/NavItem">
+            <ImageView style="@style/NavIcon" android:src="@drawable/ic_gallery" />
+            <TextView style="@style/NavText" android:text="鑑賞" />
         </LinearLayout>
 
         <LinearLayout

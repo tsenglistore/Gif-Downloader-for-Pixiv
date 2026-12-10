@@ -57,12 +57,15 @@ final class CloudBackup {
     private static final String SCOPE_APPDATA = "https://www.googleapis.com/auth/drive.appdata";
     private static final String SCOPE_EMAIL = "https://www.googleapis.com/auth/userinfo.email";
     private static final String HISTORY_NAME = "history.json";
+    private static final String FAVORITES_NAME = "favorites.json";
 
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
     private static final Handler main = new Handler(Looper.getMainLooper());
     /** 狀態改變時（同步完成、失敗）通知畫面更新 */
     static volatile Runnable onChanged;
     private static volatile boolean syncing;
+    /** 同步時從雲端拿到了別台手機的收藏變更（畫面要重新整理） */
+    static volatile boolean favoritesChanged;
 
     private CloudBackup() {}
 
@@ -298,6 +301,15 @@ final class CloudBackup {
             prefs(ctx).edit().putBoolean("merged_" + email, true).apply();
         }
         List<HistoryStore.Record> local = HistoryStore.load(ctx);
+
+        // 1b. 我的最愛：每次都合併（以較新的操作為準），再把合併結果上傳
+        String fid = remote.get(FAVORITES_NAME);
+        if (fid != null) {
+            if (FavoritesStore.mergeIn(ctx, download(token, fid))) favoritesChanged = true;
+        }
+        byte[] favJson = FavoritesStore.toJsonBytes(ctx);
+        if (fid == null) remote.put(FAVORITES_NAME, create(token, FAVORITES_NAME, "application/json", favJson));
+        else update(token, fid, FAVORITES_NAME, "application/json", favJson);
 
         // 2. 補下載手機上缺少的縮圖、頭像
         boolean changedPaths = false;

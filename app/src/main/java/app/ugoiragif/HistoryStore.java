@@ -164,6 +164,7 @@ final class HistoryStore {
         saveFile(ctx, target, merged);
         //noinspection ResultOfMethodCallIgnored
         local.delete();
+        FavoritesStore.migrateLocalTo(ctx, email);
     }
 
     static File thumbFile(Context ctx, long id, long time) {

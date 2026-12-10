@@ -88,7 +88,7 @@ final class ProfilePage {
         if (!CloudBackup.isEnabled(a)) {
             new AlertDialog.Builder(a)
                     .setTitle("開啟 Google 雲端備份")
-                    .setMessage("下載紀錄、封面縮圖與作者頭像會備份到你 Google 雲端硬碟裡的「App 專用隱藏資料夾」，"
+                    .setMessage("下載紀錄、我的最愛、封面縮圖與作者頭像會備份到你 Google 雲端硬碟裡的「App 專用隱藏資料夾」，"
                             + "只有這個 App 讀得到。\n\n每個 Google 帳號各自一份紀錄；選擇帳號後，"
                             + "手機上這個帳號的紀錄會和雲端合併，不會丟失。")
                     .setNegativeButton("取消", null)

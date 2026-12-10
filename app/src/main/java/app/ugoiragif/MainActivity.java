@@ -17,9 +17,10 @@ import android.widget.TextView;
 public class MainActivity extends Activity {
 
     static final int TAB_DOWNLOAD = 0;
-    static final int TAB_HISTORY = 1;
-    static final int TAB_PROFILE = 2;
-    private static final String[] TITLES = {"下載", "下載紀錄", "個人首頁"};
+    static final int TAB_GALLERY = 1;
+    static final int TAB_HISTORY = 2;
+    static final int TAB_PROFILE = 3;
+    private static final String[] TITLES = {"下載", "鑑賞", "下載紀錄", "個人首頁"};
 
     final ImageLoader images = new ImageLoader();
 
@@ -34,9 +35,11 @@ public class MainActivity extends Activity {
         if (seenFinished != DownloadQueue.finishedCount) {
             seenFinished = DownloadQueue.finishedCount;
             if (this.currentTab == TAB_HISTORY) this.historyPage.refresh();
+            if (this.currentTab == TAB_GALLERY) this.galleryPage.refresh();
         }
     };
     private HistoryPage historyPage;
+    private GalleryPage galleryPage;
     private ProfilePage profilePage;
 
     @Override
@@ -49,10 +52,12 @@ public class MainActivity extends Activity {
         titleText = findViewById(R.id.title_text);
         pages = new View[]{
                 findViewById(R.id.page_download),
+                findViewById(R.id.page_gallery),
                 findViewById(R.id.page_history),
                 findViewById(R.id.page_profile)};
         navItems = new ViewGroup[]{
                 findViewById(R.id.nav_download),
+                findViewById(R.id.nav_gallery),
                 findViewById(R.id.nav_history),
                 findViewById(R.id.nav_profile)};
         for (int i = 0; i < navItems.length; i++) {
@@ -63,11 +68,13 @@ public class MainActivity extends Activity {
         CloudBackup.migrate(this);
         downloadPage = new DownloadPage(this);
         historyPage = new HistoryPage(this);
+        galleryPage = new GalleryPage(this);
         profilePage = new ProfilePage(this);
 
         CloudBackup.onChanged = () -> {
             profilePage.refreshCloud();
             if (currentTab == TAB_HISTORY) historyPage.refresh();
+            if (currentTab == TAB_GALLERY) galleryPage.refresh();
         };
 
         // 背景下載完成時，紀錄頁如果開著就重新整理
@@ -98,6 +105,7 @@ public class MainActivity extends Activity {
         super.onResume();
         profilePage.refresh();
         if (currentTab == TAB_HISTORY) historyPage.refresh();
+        if (currentTab == TAB_GALLERY) galleryPage.refresh();
         downloadPage.onResume();
         downloadPage.refreshFromQueue(); // 回到 App 時顯示背景下載的最新狀態
         CloudBackup.syncIfStale(this, 30);
@@ -206,6 +214,11 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == GalleryPage.REQ_PHOTOS) {
+            galleryPage.onPhotoPermissionResult(grantResults.length > 0
+                    && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
+            return;
+        }
         if (requestCode == REQ_PHOTOS_DEDUPE) {
             findDuplicates(); // 沒給權限也照樣清 App 自己存的檔案
             return;
@@ -233,6 +246,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (currentTab == TAB_GALLERY && galleryPage.onBack()) return;
         if (currentTab != TAB_DOWNLOAD) selectTab(TAB_DOWNLOAD);
         else super.onBackPressed();
     }
@@ -254,6 +268,7 @@ public class MainActivity extends Activity {
         }
         downloadPage.setVisible(tab == TAB_DOWNLOAD);
         if (tab == TAB_HISTORY) historyPage.refresh();
+        if (tab == TAB_GALLERY) galleryPage.refresh();
         if (tab == TAB_PROFILE) profilePage.refresh();
     }
 
