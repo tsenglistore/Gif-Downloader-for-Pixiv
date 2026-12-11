@@ -42,6 +42,7 @@ final class PagePreview {
     }
 
     static void open(MainActivity a, GalleryPage.Work w, int start, PageFinder finder) {
+        if (ZoomDialog.busy(1)) return; // 預覽已經開著，不要再開一個
         int[] current = {start};
         DisplayMetrics dm = a.getResources().getDisplayMetrics();
         float dp = dm.density;

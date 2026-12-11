@@ -41,6 +41,14 @@ final class ZoomDialog extends Dialog {
     private boolean closing, closed;
     private ValueAnimator running;
 
+    /** 目前開著的全螢幕視窗數量；連點時用來避免重複開啟 */
+    private static int openCount;
+
+    /** 已經開著 level 個以上（例如：鑑賞頁要 0 個才開，單張預覽要剛好 1 個） */
+    static boolean busy(int level) {
+        return openCount > level;
+    }
+
     ZoomDialog(Activity a) {
         super(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
     }
@@ -51,6 +59,7 @@ final class ZoomDialog extends Dialog {
 
     /** 顯示並播放展開動畫 */
     void open(FrameLayout content) {
+        openCount++;
         root = content;
         root.setBackground(background);
         setContentView(root);
@@ -70,6 +79,7 @@ final class ZoomDialog extends Dialog {
     @Override
     public void dismiss() {
         if (closed || root == null) {
+            if (!closed && root != null) openCount = Math.max(0, openCount - 1);
             super.dismiss();
             return;
         }
@@ -78,6 +88,7 @@ final class ZoomDialog extends Dialog {
         if (running != null) running.cancel();
         animateOut(() -> {
             closed = true;
+            openCount = Math.max(0, openCount - 1);
             super.dismiss();
         });
     }
@@ -94,7 +105,7 @@ final class ZoomDialog extends Dialog {
         }
         RectF to = targetRect(d);
         offsetToRoot(from);
-        ImageView overlay = addOverlay(d, from);
+        Overlay overlay = addOverlay(d, from);
         running = animateRect(overlay, from, to, OPEN_MS, f -> background.setAlpha(Math.round(255 * f)), () -> {
             background.setAlpha(255);
             // 內容淡入後移除浮動的縮圖
@@ -118,7 +129,7 @@ final class ZoomDialog extends Dialog {
         offsetToRoot(to);
         RectF from = targetRect(d);
         setChildrenAlpha(0f);
-        ImageView overlay = addOverlay(d, from);
+        Overlay overlay = addOverlay(d, from);
         int startAlpha = background.getAlpha();
         running = animateRect(overlay, from, to, CLOSE_MS,
                 f -> background.setAlpha(Math.round(startAlpha * (1f - f))), end);
@@ -141,13 +152,13 @@ final class ZoomDialog extends Dialog {
 
     interface Progress { void on(float f); }
 
-    private ValueAnimator animateRect(ImageView v, RectF from, RectF to, long ms, Progress p, Runnable end) {
+    private ValueAnimator animateRect(Overlay v, RectF from, RectF to, long ms, Progress p, Runnable end) {
         ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
         va.setDuration(ms);
         va.setInterpolator(new DecelerateInterpolator(2f));
         va.addUpdateListener(an -> {
             float f = (float) an.getAnimatedValue();
-            place(v, lerp(from.left, to.left, f), lerp(from.top, to.top, f),
+            v.set(lerp(from.left, to.left, f), lerp(from.top, to.top, f),
                     lerp(from.right, to.right, f), lerp(from.bottom, to.bottom, f));
             p.on(f);
         });
@@ -166,23 +177,47 @@ final class ZoomDialog extends Dialog {
         return va;
     }
 
-    private ImageView addOverlay(Drawable d, RectF r) {
-        ImageView v = new ImageView(getContext());
-        v.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        v.setImageDrawable(d);
-        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        root.addView(v, new FrameLayout.LayoutParams(1, 1));
-        place(v, r.left, r.top, r.right, r.bottom);
+    private Overlay addOverlay(Drawable d, RectF r) {
+        Overlay v = new Overlay(getContext(), d);
+        root.addView(v, new FrameLayout.LayoutParams(-1, -1));
+        v.set(r.left, r.top, r.right, r.bottom);
         return v;
     }
 
-    private static void place(View v, float l, float t, float r, float b) {
-        ViewGroup.LayoutParams lp = v.getLayoutParams();
-        lp.width = Math.max(1, Math.round(r - l));
-        lp.height = Math.max(1, Math.round(b - t));
-        v.setLayoutParams(lp);
-        v.setTranslationX(l);
-        v.setTranslationY(t);
+    /**
+     * 動畫中的圖：整個畫面大小、只重畫不重新排版（避免全螢幕裡的大圖跟著重排而卡頓），
+     * 圖片以「裁切填滿」畫在目前的框裡，從方形縮圖平順變成完整比例。
+     */
+    private static final class Overlay extends View {
+        private final Drawable d;
+        private final RectF r = new RectF();
+
+        Overlay(android.content.Context c, Drawable d) {
+            super(c);
+            this.d = d;
+            if (d instanceof BitmapDrawable) ((BitmapDrawable) d).setFilterBitmap(true);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            setLayerType(View.LAYER_TYPE_NONE, null);
+        }
+
+        void set(float l, float t, float rr, float b) {
+            r.set(l, t, rr, b);
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            float iw = d.getIntrinsicWidth(), ih = d.getIntrinsicHeight();
+            if (iw <= 0 || ih <= 0 || r.width() <= 0 || r.height() <= 0) return;
+            float s = Math.max(r.width() / iw, r.height() / ih);
+            float dw = iw * s, dh = ih * s, cx = r.centerX(), cy = r.centerY();
+            c.save();
+            c.clipRect(r);
+            d.setBounds(Math.round(cx - dw / 2f), Math.round(cy - dh / 2f),
+                    Math.round(cx + dw / 2f), Math.round(cy + dh / 2f));
+            d.draw(c);
+            c.restore();
+        }
     }
 
     private void setChildrenAlpha(float a) {

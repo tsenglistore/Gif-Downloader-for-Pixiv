@@ -75,6 +75,7 @@ final class HistoryPage {
 
     /** cardPager = 卡片上的圖片區（全螢幕從這裡放大展開、關閉時縮回去） */
     private void open(HistoryStore.Record r, int page, ViewPager2 cardPager) {
+        if (ZoomDialog.busy(0)) return; // 已經開著（連點兩下），不要再開一個
         openingCard = cardPager;
         // 先確認讀得到檔案（重裝 App 後需要「讀取相片」權限）
         try {
