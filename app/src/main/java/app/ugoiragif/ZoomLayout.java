@@ -42,6 +42,17 @@ final class ZoomLayout extends FrameLayout {
         });
         tapDetector = new GestureDetector(c, new GestureDetector.SimpleOnGestureListener() {
             @Override
+            public boolean onSingleTapConfirmed(MotionEvent e) {
+                if (tapListener == null) return false;
+                // 換算成清單本身的座標（清單被縮放／平移過）
+                int h = getHeight();
+                float lx = (e.getX() - tx) / scale;
+                float ly = h / 2f + (e.getY() - h / 2f) / scale;
+                tapListener.onTap(lx, ly);
+                return true;
+            }
+
+            @Override
             public boolean onDoubleTap(MotionEvent e) {
                 animateZoom(scale > 1.05f ? 1f : DOUBLE_TAP_SCALE, e.getX(), e.getY());
                 return true;
@@ -50,6 +61,13 @@ final class ZoomLayout extends FrameLayout {
     }
 
     float scale() { return scale; }
+
+    /** 單點（確定不是點兩下）時，告訴外面點在清單的哪個位置 */
+    interface TapListener { void onTap(float listX, float listY); }
+
+    private TapListener tapListener;
+
+    void setOnTapListener(TapListener l) { tapListener = l; }
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {

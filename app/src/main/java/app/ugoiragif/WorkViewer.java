@@ -266,6 +266,12 @@ final class WorkViewer {
                 lm.scrollToPositionWithOffset(currentPage[workPos], 0);
             });
         });
+        // 點一下某一張：單獨預覽，左右滑看這個作品的其他張
+        zoom.setOnTapListener((x, y) -> {
+            View child = list.findChildViewUnder(x, y);
+            int p = child == null ? RecyclerView.NO_POSITION : list.getChildAdapterPosition(child);
+            if (p != RecyclerView.NO_POSITION) PagePreview.open(a, w, p);
+        });
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
