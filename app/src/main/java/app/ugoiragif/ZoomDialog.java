@@ -255,10 +255,25 @@ final class ZoomDialog extends Dialog {
         return cs == null ? null : cs.newDrawable(getContext().getResources()).mutate();
     }
 
-    /** View 在螢幕上的位置（考慮父層的縮放、平移） */
-    private static RectF rectOnScreen(View v) {
+    /**
+     * 圖片在 ImageView 裡實際畫出來的範圍：「完整顯示」的縮圖會留邊，要縮回圖本身而不是整個框，
+     * 動畫結束時才不會從滿版突然跳成留邊的樣子；「裁切填滿」的就是整個框。
+     */
+    private static RectF drawnRect(ImageView v) {
+        RectF box = new RectF(0, 0, v.getWidth(), v.getHeight());
+        Drawable d = v.getDrawable();
+        if (d == null || v.getScaleType() == ImageView.ScaleType.FIT_XY) return box;
+        RectF r = new RectF(0, 0, d.getIntrinsicWidth(), d.getIntrinsicHeight());
+        v.getImageMatrix().mapRect(r);
+        r.offset(v.getPaddingLeft(), v.getPaddingTop());
+        return r.intersect(box) ? r : box;
+    }
+
+    /** 圖片在螢幕上的位置（考慮父層的縮放、平移） */
+    private static RectF rectOnScreen(ImageView v) {
         if (v.getWidth() == 0 || v.getHeight() == 0) return null;
-        float[] pts = {0, 0, v.getWidth(), v.getHeight()};
+        RectF dr = drawnRect(v);
+        float[] pts = {dr.left, dr.top, dr.right, dr.bottom};
         View cur = v;
         while (true) {
             cur.getMatrix().mapPoints(pts);
