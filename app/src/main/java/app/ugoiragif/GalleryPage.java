@@ -50,6 +50,7 @@ final class GalleryPage {
 
     static final class Author {
         String key;
+        String userId = "";
         String name = "";
         String avatarPath = "";
         long latest;
@@ -121,6 +122,7 @@ final class GalleryPage {
             grid.setSelection(0);
         });
         authorBar.setOnClickListener(v -> onBack());
+        authorAvatar.setOnClickListener(v -> { if (openAuthor != null) WorkActions.openAuthorOnPixiv(a, openAuthor.userId); });
     }
 
     /** 重新讀取下載紀錄與收藏 */
@@ -319,6 +321,7 @@ final class GalleryPage {
             if (au == null) {
                 au = new Author();
                 au.key = key;
+                au.userId = w.userId;
                 au.name = w.userName.isEmpty() ? "未知作者" : w.userName;
                 au.avatarPath = w.avatarPath;
                 au.latest = w.time;
@@ -346,7 +349,10 @@ final class GalleryPage {
                 MainActivity.makeCircle(v.findViewById(R.id.author_avatar));
             }
             Author au = authors.get(position);
-            a.images.load(v.findViewById(R.id.author_avatar), au.avatarPath);
+            ImageView avatar = v.findViewById(R.id.author_avatar);
+            a.images.load(avatar, au.avatarPath);
+            avatar.setOnClickListener(x -> WorkActions.openAuthorOnPixiv(a, au.userId));
+            avatar.setContentDescription("在 pixiv 打開 " + au.name + " 的主頁");
             ((TextView) v.findViewById(R.id.author_name)).setText(au.name);
             int pics = 0;
             for (Work w : au.works) pics += w.pageCount();

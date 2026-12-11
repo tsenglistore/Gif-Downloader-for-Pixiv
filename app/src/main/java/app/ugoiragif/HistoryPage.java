@@ -389,6 +389,8 @@ final class HistoryPage {
 
             h.author.setText(r.userName);
             a.images.load(h.avatar, r.avatarPath);
+            h.avatar.setOnClickListener(x -> WorkActions.openAuthorOnPixiv(a, r.userId));
+            h.avatar.setContentDescription("在 pixiv 打開 " + r.userName + " 的主頁");
 
             // 圖片區高度跟著第一張的比例（太長的圖最多 1.25 倍寬）
             int width = parent.getWidth() > 0 ? parent.getWidth() : a.getResources().getDisplayMetrics().widthPixels;

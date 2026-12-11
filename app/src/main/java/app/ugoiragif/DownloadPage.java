@@ -95,6 +95,7 @@ final class DownloadPage {
         DownloadQueue.addListener(queueListener);
 
         MainActivity.makeCircle(authorAvatar);
+        authorAvatar.setOnClickListener(v -> { if (work != null) WorkActions.openAuthorOnPixiv(a, work.userId); });
         pasteButton.setOnClickListener(v -> pasteFromClipboard());
         downloadButton.setOnClickListener(v -> onDownloadClicked());
         a.findViewById(R.id.hq_row).setOnClickListener(v -> hqSwitch.toggle());

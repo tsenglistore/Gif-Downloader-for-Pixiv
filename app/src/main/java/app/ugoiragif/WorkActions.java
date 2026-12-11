@@ -22,12 +22,29 @@ final class WorkActions {
 
     private WorkActions() {}
 
-    /** 優先用 pixiv App 開啟；沒裝 pixiv App 才用瀏覽器 */
+    /** 在 pixiv App 打開作品（沒裝 pixiv App 才用瀏覽器） */
     static void openOnPixiv(Activity a, long id) {
-        String web = "https://www.pixiv.net/artworks/" + id;
-        for (String u : new String[]{"pixiv://illusts/" + id, web}) {
+        openPixiv(a, "pixiv://illusts/" + id, "https://www.pixiv.net/artworks/" + id);
+    }
+
+    /** 在 pixiv App 打開作者主頁 */
+    static void openAuthorOnPixiv(Activity a, String userId) {
+        if (userId == null || userId.isEmpty()) {
+            Toast.makeText(a, "找不到這位作者的資料", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        openPixiv(a, "pixiv://users/" + userId, "https://www.pixiv.net/users/" + userId);
+    }
+
+    /**
+     * 以「新工作」開啟，切換到 pixiv App 本身（不會疊在動圖轉 GIF 的分頁裡）。
+     * 先試 pixiv App 的專屬連結，再試網址交給 pixiv App，最後才用瀏覽器。
+     */
+    private static void openPixiv(Activity a, String appUri, String web) {
+        for (String u : new String[]{appUri, web}) {
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
             i.setPackage(PIXIV_PACKAGE);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             try {
                 a.startActivity(i);
                 return;
@@ -35,7 +52,9 @@ final class WorkActions {
             }
         }
         try {
-            a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(web)));
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(web));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            a.startActivity(i);
             Toast.makeText(a, "沒有安裝 pixiv App，改用瀏覽器開啟", Toast.LENGTH_SHORT).show();
         } catch (ActivityNotFoundException e) {
             Toast.makeText(a, "找不到可以開啟的 App", Toast.LENGTH_SHORT).show();
