@@ -70,6 +70,12 @@ final class HistoryPage {
 
     /** 點卡片上的圖：動圖全螢幕播放；插畫全螢幕左右滑動，從第 page 張開始 */
     private void open(HistoryStore.Record r, int page) {
+        open(r, page, null);
+    }
+
+    /** cardPager = 卡片上的圖片區（全螢幕從這裡放大展開、關閉時縮回去） */
+    private void open(HistoryStore.Record r, int page, ViewPager2 cardPager) {
+        openingCard = cardPager;
         // 先確認讀得到檔案（重裝 App 後需要「讀取相片」權限）
         try {
             a.getContentResolver().openFileDescriptor(Uri.parse(r.uriAt(page)), "r").close();
@@ -90,6 +96,18 @@ final class HistoryPage {
         }
         if (r.isIllust()) showImagesViewer(r, page);
         else showGif(r);
+    }
+
+    private ViewPager2 openingCard;
+
+    /** 卡片圖片區第 page 張的 ImageView（不在畫面上就回傳 null） */
+    private static android.widget.ImageView cardImage(ViewPager2 card, int page) {
+        if (card == null || !card.isAttachedToWindow()) return null;
+        View inner = card.getChildAt(0);
+        if (!(inner instanceof androidx.recyclerview.widget.RecyclerView)) return null;
+        androidx.recyclerview.widget.RecyclerView.ViewHolder vh =
+                ((androidx.recyclerview.widget.RecyclerView) inner).findViewHolderForAdapterPosition(page);
+        return vh instanceof PagesAdapter.VH ? ((PagesAdapter.VH) vh).image : null;
     }
 
     private void showGif(HistoryStore.Record r) {
@@ -114,11 +132,23 @@ final class HistoryPage {
 
     /** 全螢幕預覽的外框：黑底、右上角 ✕、底部頁碼；會避開狀態列與導覽列 */
     private final class Viewer {
-        final Dialog dialog = new Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        final ZoomDialog dialog = new ZoomDialog(a);
+        /** 目前看到第幾張（關閉時縮回卡片上的同一張） */
+        int page;
         final FrameLayout root = new FrameLayout(a);
         final TextView counter = new TextView(a);
 
+        /** 打開這個全螢幕的卡片圖片區 */
+        final ViewPager2 card = openingCard;
+
         Viewer() {
+            dialog.setSource(new ZoomDialog.Source() {
+                @Override
+                public android.widget.ImageView thumb() { return cardImage(card, page); }
+
+                @Override
+                public boolean topAligned() { return false; }
+            });
             float dp = a.getResources().getDisplayMetrics().density;
             root.setBackgroundColor(0xFF000000);
 
@@ -166,9 +196,7 @@ final class HistoryPage {
         }
 
         void show() {
-            dialog.setContentView(root);
-            dialog.setCancelable(true); // 返回鍵關閉
-            dialog.show();
+            dialog.open(root);
         }
     }
 
@@ -246,6 +274,9 @@ final class HistoryPage {
             @Override
             public void onPageSelected(int position) {
                 v.counter.setText((position + 1) + " / " + n);
+                v.page = position;
+                // 卡片也翻到同一張，關閉時才縮得回去
+                if (v.card != null) v.card.setCurrentItem(position, false);
                 // 換頁時把其他頁還原，並釋放清晰版的記憶體
                 for (ZoomImageView z : views) {
                     if (!Integer.valueOf(position).equals(z.getTag())) z.resetZoom();
@@ -254,6 +285,7 @@ final class HistoryPage {
         });
         v.counter.setVisibility(n > 1 ? View.VISIBLE : View.GONE);
         v.counter.setText((start + 1) + " / " + n);
+        v.page = start;
         pager.setCurrentItem(start, false);
         v.show();
     }
@@ -404,7 +436,7 @@ final class HistoryPage {
             if (h.callback != null) h.pager.unregisterOnPageChangeCallback(h.callback);
             h.pager.setAdapter(new PagesAdapter(n,
                     (image, loading, pos) -> a.images.load(image, r.thumbPathAt(pos)),
-                    null, null, pos -> open(r, pos)));
+                    null, null, pos -> open(r, pos, h.pager)));
             h.pager.setCurrentItem(0, false);
             h.callback = new ViewPager2.OnPageChangeCallback() {
                 @Override

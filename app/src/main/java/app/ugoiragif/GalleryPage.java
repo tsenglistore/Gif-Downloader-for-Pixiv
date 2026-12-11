@@ -216,7 +216,22 @@ final class GalleryPage {
             return;
         } catch (Exception ignored) {
         }
-        WorkViewer.open(a, gridItems, pos, this::refresh);
+        WorkViewer.open(a, gridItems, pos, new WorkViewer.ThumbFinder() {
+            @Override
+            public ImageView thumbFor(Work target) {
+                int p = gridItems.indexOf(target);
+                if (p < 0) return null;
+                View cell = grid.getChildAt(p - grid.getFirstVisiblePosition());
+                return cell == null ? null : cell.findViewById(R.id.work_thumb);
+            }
+
+            @Override
+            public void reveal(Work target) {
+                int p = gridItems.indexOf(target);
+                if (p < 0) return;
+                if (p < grid.getFirstVisiblePosition() || p > grid.getLastVisiblePosition()) grid.setSelection(p);
+            }
+        }, this::refresh);
     }
 
     /** 作品選單：收藏（長按時）、在 pixiv 查看、從紀錄移除、刪除檔案。changed = 移除／刪除後要做的事 */

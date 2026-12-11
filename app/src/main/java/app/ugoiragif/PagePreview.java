@@ -1,6 +1,5 @@
 package app.ugoiragif;
 
-import android.app.Dialog;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.ImageDecoder;
@@ -35,13 +34,30 @@ final class PagePreview {
 
     private PagePreview() {}
 
-    static void open(MainActivity a, GalleryPage.Work w, int start) {
+    /** 觀賞畫面提供：某一張的 View（開啟／關閉動畫用）；reveal = 讓觀賞畫面捲到那一張 */
+    interface PageFinder {
+        android.widget.ImageView viewFor(int page);
+
+        void reveal(int page);
+    }
+
+    static void open(MainActivity a, GalleryPage.Work w, int start, PageFinder finder) {
+        int[] current = {start};
         DisplayMetrics dm = a.getResources().getDisplayMetrics();
         float dp = dm.density;
         int screenSize = Math.max(dm.widthPixels, dm.heightPixels);
         int n = w.uris.size();
 
-        Dialog dialog = new Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        ZoomDialog dialog = new ZoomDialog(a);
+        dialog.setSource(new ZoomDialog.Source() {
+            @Override
+            public android.widget.ImageView thumb() {
+                return finder == null ? null : finder.viewFor(current[0]);
+            }
+
+            @Override
+            public boolean topAligned() { return false; }
+        });
         FrameLayout root = new FrameLayout(a);
         root.setBackgroundColor(0xFF000000);
         ViewPager2 pager = new ViewPager2(a);
@@ -148,6 +164,8 @@ final class PagePreview {
             @Override
             public void onPageSelected(int position) {
                 counter.setText((position + 1) + " / " + n);
+                current[0] = position;
+                if (finder != null) finder.reveal(position); // 關閉時縮回對應的那一張
                 for (ZoomImageView z : views) {
                     if (!Integer.valueOf(position).equals(z.getTag())) z.resetZoom();
                 }
@@ -156,9 +174,7 @@ final class PagePreview {
         pager.setCurrentItem(start, false);
         counter.setText((start + 1) + " / " + n);
 
-        dialog.setContentView(root);
-        dialog.setCancelable(true);
-        dialog.show();
+        dialog.open(root);
     }
 
     /** 長邊不超過 maxSide；maxPixels > 0 時總像素也不超過它 */

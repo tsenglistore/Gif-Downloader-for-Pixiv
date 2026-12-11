@@ -1,6 +1,5 @@
 package app.ugoiragif;
 
-import android.app.Dialog;
 import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -45,7 +44,15 @@ final class WorkViewer {
     private final MainActivity a;
     private final List<GalleryPage.Work> works;
     private final Runnable onClose;
-    private final Dialog dialog;
+    private final ZoomDialog dialog;
+    private final ThumbFinder finder;
+
+    /** 鑑賞頁提供：某個作品在格狀裡的縮圖（關閉時縮回去）；reveal = 讓格狀捲到那個作品 */
+    interface ThumbFinder {
+        ImageView thumbFor(GalleryPage.Work w);
+
+        void reveal(GalleryPage.Work w);
+    }
     private final FrameLayout root;
     private final ViewPager2 pager;
     private final TextView info;
@@ -55,12 +62,13 @@ final class WorkViewer {
     private int currentWork;
     private final int[] currentPage;
 
-    static void open(MainActivity a, List<GalleryPage.Work> works, int index, Runnable onClose) {
-        new WorkViewer(a, new ArrayList<>(works), index, onClose).show();
+    static void open(MainActivity a, List<GalleryPage.Work> works, int index, ThumbFinder finder, Runnable onClose) {
+        new WorkViewer(a, new ArrayList<>(works), index, finder, onClose).show();
     }
 
-    private WorkViewer(MainActivity a, List<GalleryPage.Work> works, int index, Runnable onClose) {
+    private WorkViewer(MainActivity a, List<GalleryPage.Work> works, int index, ThumbFinder finder, Runnable onClose) {
         this.a = a;
+        this.finder = finder;
         this.works = works;
         this.onClose = onClose;
         this.currentWork = index;
@@ -70,7 +78,20 @@ final class WorkViewer {
         screenW = dm.widthPixels;
         screenH = dm.heightPixels;
 
-        dialog = new Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        dialog = new ZoomDialog(a);
+        dialog.setSource(new ZoomDialog.Source() {
+            @Override
+            public ImageView thumb() {
+                return finder == null ? null : finder.thumbFor(works.get(currentWork));
+            }
+
+            @Override
+            public boolean topAligned() {
+                // 多張圖從第一張貼齊上方開始；捲到其他張時改成置中縮回
+                GalleryPage.Work w = works.get(currentWork);
+                return !w.isGif() && currentPage[currentWork] == 0;
+            }
+        });
         root = new FrameLayout(a);
         root.setBackgroundColor(0xFF000000);
         pager = new ViewPager2(a);
@@ -142,10 +163,8 @@ final class WorkViewer {
     }
 
     private void show() {
-        dialog.setContentView(root);
-        dialog.setCancelable(true); // 返回鍵關閉
         dialog.setOnDismissListener(d -> { if (onClose != null) onClose.run(); });
-        dialog.show();
+        dialog.open(root);
 
         pager.setAdapter(new WorksAdapter());
         pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
@@ -154,6 +173,7 @@ final class WorkViewer {
                 currentWork = position;
                 updateFav();
                 updateInfo();
+                if (finder != null) finder.reveal(works.get(position)); // 關閉時縮回這個作品的縮圖
             }
         });
         pager.setCurrentItem(currentWork, false);
@@ -270,7 +290,19 @@ final class WorkViewer {
         zoom.setOnTapListener((x, y) -> {
             View child = list.findChildViewUnder(x, y);
             int p = child == null ? RecyclerView.NO_POSITION : list.getChildAdapterPosition(child);
-            if (p != RecyclerView.NO_POSITION) PagePreview.open(a, w, p);
+            if (p == RecyclerView.NO_POSITION) return;
+            PagePreview.open(a, w, p, new PagePreview.PageFinder() {
+                @Override
+                public ImageView viewFor(int page) {
+                    RecyclerView.ViewHolder vh = list.findViewHolderForAdapterPosition(page);
+                    return vh == null ? null : (ImageView) ((FrameLayout) vh.itemView).getChildAt(0);
+                }
+
+                @Override
+                public void reveal(int page) {
+                    lm.scrollToPositionWithOffset(page, 0);
+                }
+            });
         });
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
