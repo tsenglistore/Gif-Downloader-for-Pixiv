@@ -24,7 +24,7 @@ final class ZoomLayout extends FrameLayout {
     private final GestureDetector tapDetector;
     private float scale = 1f;
     private float tx;
-    private float lastX;
+    private float lastX, lastY;
     private boolean pinching;
     private ValueAnimator anim;
 
@@ -59,8 +59,11 @@ final class ZoomLayout extends FrameLayout {
         if (act == MotionEvent.ACTION_DOWN) {
             pinching = false;
             if (anim != null) anim.cancel();
+            // 放大中：先不讓外層（左右換作品）搶走手勢
+            if (scale > 1.01f) disallowParent(true);
         }
         if (ev.getPointerCount() > 1 || scaleDetector.isInProgress()) {
+            disallowParent(true);
             if (!pinching) {
                 pinching = true;
                 MotionEvent cancel = MotionEvent.obtain(ev);
@@ -69,19 +72,34 @@ final class ZoomLayout extends FrameLayout {
                 cancel.recycle();
             }
             lastX = ev.getX();
+            lastY = ev.getY();
             return true;
         }
         if (pinching) {
             // 縮放完剩一指：這一輪手勢都不交給清單，避免畫面亂跳
             lastX = ev.getX();
+            lastY = ev.getY();
             return true;
         }
         if (act == MotionEvent.ACTION_MOVE && scale > 1f) {
-            tx += ev.getX() - lastX;
-            clampAndApply();
+            float dx = ev.getX() - lastX, dy = ev.getY() - lastY;
+            float min = getWidth() - getWidth() * scale;
+            // 已經拖到左右邊緣還往外拖：交給外層換作品
+            boolean atEdge = (tx >= -1f && dx > 0) || (tx <= min + 1f && dx < 0);
+            if (atEdge && Math.abs(dx) > Math.abs(dy)) {
+                disallowParent(false);
+            } else {
+                tx += dx;
+                clampAndApply();
+            }
         }
         lastX = ev.getX();
+        lastY = ev.getY();
         return super.dispatchTouchEvent(ev);
+    }
+
+    private void disallowParent(boolean disallow) {
+        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(disallow);
     }
 
     /** 以 (fx, fy) 為中心縮放到 s 倍 */

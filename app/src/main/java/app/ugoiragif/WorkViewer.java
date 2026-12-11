@@ -6,10 +6,10 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.ImageDecoder;
 import android.graphics.drawable.AnimatedImageDrawable;
-import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.provider.MediaStore;
+import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
@@ -34,39 +34,37 @@ import java.util.concurrent.Executors;
 
 /**
  * 鑑賞頁的全螢幕觀賞：
- * - 左右滑動：一次一張翻頁，每張可縮放
- * - 上下滑動：一張接一張連續捲動（像看條漫），整條可縮放
- * 右上 ✕ 關閉、左上 ♡ 收藏、切換按鈕記住選擇。
+ * - 左右滑：換作品（同一位作者的作品，或我的最愛的順序）
+ * - 上下滑：同一個作品的每一張連續捲動，可兩指縮放、點兩下放大
+ * 左上 ♡ 收藏、右上 ⋮ 選單與 ✕ 關閉，下方顯示標題與張數。
  */
 final class WorkViewer {
 
     private static final ExecutorService decoder = Executors.newFixedThreadPool(2);
 
     private final MainActivity a;
-    private final GalleryPage.Work work;
+    private final List<GalleryPage.Work> works;
     private final Runnable onClose;
     private final Dialog dialog;
     private final FrameLayout root;
-    private final FrameLayout content;
-    private final TextView counter;
-    private final TextView modeButton;
+    private final ViewPager2 pager;
+    private final TextView info;
     private final ImageButton favButton;
     private final float dp;
     private final int screenW, screenH;
-    private int current;
-    /** 從 ⋮ 選單移除紀錄或刪除檔案後關閉 */
-    private boolean removedOrDeleted;
-    private List<int[]> sizes;      // 每張的寬高（上下滑動模式先算好高度，捲動時不跳動）
+    private int currentWork;
+    private final int[] currentPage;
 
-    static void open(MainActivity a, GalleryPage.Work w, int start, Runnable onClose) {
-        new WorkViewer(a, w, start, onClose).show();
+    static void open(MainActivity a, List<GalleryPage.Work> works, int index, Runnable onClose) {
+        new WorkViewer(a, new ArrayList<>(works), index, onClose).show();
     }
 
-    private WorkViewer(MainActivity a, GalleryPage.Work w, int start, Runnable onClose) {
+    private WorkViewer(MainActivity a, List<GalleryPage.Work> works, int index, Runnable onClose) {
         this.a = a;
-        this.work = w;
+        this.works = works;
         this.onClose = onClose;
-        this.current = start;
+        this.currentWork = index;
+        this.currentPage = new int[works.size()];
         DisplayMetrics dm = a.getResources().getDisplayMetrics();
         dp = dm.density;
         screenW = dm.widthPixels;
@@ -75,55 +73,38 @@ final class WorkViewer {
         dialog = new Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         root = new FrameLayout(a);
         root.setBackgroundColor(0xFF000000);
-        content = new FrameLayout(a);
-        root.addView(content, new FrameLayout.LayoutParams(-1, -1));
+        pager = new ViewPager2(a);
+        root.addView(pager, new FrameLayout.LayoutParams(-1, -1));
 
-        counter = new TextView(a);
-        counter.setTextColor(0xFFFFFFFF);
-        counter.setTextSize(14);
-        counter.setBackgroundResource(R.drawable.bg_counter);
-        int pad = px(10);
-        counter.setPadding(pad + pad / 2, pad / 3, pad + pad / 2, pad / 3);
-        root.addView(counter, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        // 下方：標題＋第幾個作品／第幾張
+        info = new TextView(a);
+        info.setTextColor(0xFFFFFFFF);
+        info.setTextSize(13);
+        info.setGravity(Gravity.CENTER);
+        info.setMaxLines(2);
+        info.setEllipsize(TextUtils.TruncateAt.END);
+        info.setBackgroundResource(R.drawable.bg_counter);
+        info.setPadding(px(14), px(4), px(14), px(4));
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        ilp.leftMargin = px(24);
+        ilp.rightMargin = px(24);
+        root.addView(info, ilp);
 
-        // 左上：收藏＋切換滑動方向
-        LinearLayout tools = new LinearLayout(a);
-        tools.setOrientation(LinearLayout.HORIZONTAL);
-        tools.setGravity(Gravity.CENTER_VERTICAL);
+        // 左上：收藏
         favButton = roundButton(R.drawable.ic_heart_outline, "加入我的最愛");
         favButton.setOnClickListener(v -> {
-            boolean fav = FavoritesStore.toggle(a, work.id);
+            GalleryPage.Work w = works.get(currentWork);
+            boolean fav = FavoritesStore.toggle(a, w.id);
             updateFav();
             Toast.makeText(a, fav ? "已加入我的最愛" : "已從我的最愛移除", Toast.LENGTH_SHORT).show();
         });
-        tools.addView(favButton, new LinearLayout.LayoutParams(px(44), px(44)));
-        modeButton = new TextView(a);
-        modeButton.setTextColor(0xFFFFFFFF);
-        modeButton.setTextSize(13);
-        modeButton.setGravity(Gravity.CENTER_VERTICAL);
-        modeButton.setBackgroundResource(R.drawable.bg_counter);
-        modeButton.setPadding(px(12), 0, px(14), 0);
-        modeButton.setCompoundDrawablePadding(px(6));
-        modeButton.setCompoundDrawableTintList(ColorStateList.valueOf(0xFFFFFFFF));
-        modeButton.setOnClickListener(v -> {
-            boolean vertical = !isVertical();
-            a.prefs().edit().putBoolean("viewer_vertical", vertical).apply();
-            Toast.makeText(a, vertical ? "已切換為上下滑動" : "已切換為左右滑動", Toast.LENGTH_SHORT).show();
-            buildContent();
-        });
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-2, px(40));
-        mlp.leftMargin = px(10);
-        tools.addView(modeButton, mlp);
-        root.addView(tools, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
+        root.addView(favButton, new FrameLayout.LayoutParams(px(44), px(44), Gravity.TOP | Gravity.START));
 
         // 右上：⋮ 選單＋關閉
         LinearLayout right = new LinearLayout(a);
         right.setOrientation(LinearLayout.HORIZONTAL);
         ImageButton more = roundButton(R.drawable.ic_more, "更多");
-        more.setOnClickListener(v -> GalleryPage.showMenu(a, v, work, false, () -> {
-            removedOrDeleted = true;
-            dialog.dismiss();
-        }));
+        more.setOnClickListener(v -> GalleryPage.showMenu(a, v, works.get(currentWork), false, dialog::dismiss));
         right.addView(more, new LinearLayout.LayoutParams(px(44), px(44)));
         ImageButton close = roundButton(R.drawable.ic_close, "關閉");
         close.setOnClickListener(v -> dialog.dismiss());
@@ -132,7 +113,7 @@ final class WorkViewer {
         right.addView(close, clp);
         root.addView(right, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
 
-        // 全螢幕會畫到狀態列與導覽列下面：按鈕往下、頁碼往上避開
+        // 全螢幕會畫到狀態列與導覽列下面：按鈕往下、資訊往上避開
         int gap = px(12);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             int top, bottom;
@@ -149,250 +130,237 @@ final class WorkViewer {
             p1.topMargin = top + gap;
             p1.rightMargin = gap;
             right.setLayoutParams(p1);
-            FrameLayout.LayoutParams p2 = (FrameLayout.LayoutParams) tools.getLayoutParams();
+            FrameLayout.LayoutParams p2 = (FrameLayout.LayoutParams) favButton.getLayoutParams();
             p2.topMargin = top + gap;
             p2.leftMargin = gap;
-            tools.setLayoutParams(p2);
-            FrameLayout.LayoutParams p3 = (FrameLayout.LayoutParams) counter.getLayoutParams();
+            favButton.setLayoutParams(p2);
+            FrameLayout.LayoutParams p3 = (FrameLayout.LayoutParams) info.getLayoutParams();
             p3.bottomMargin = bottom + gap + gap / 2;
-            counter.setLayoutParams(p3);
+            info.setLayoutParams(p3);
             return insets;
         });
     }
 
     private void show() {
-        updateFav();
         dialog.setContentView(root);
         dialog.setCancelable(true); // 返回鍵關閉
         dialog.setOnDismissListener(d -> { if (onClose != null) onClose.run(); });
         dialog.show();
-        if (work.isGif()) {
-            modeButton.setVisibility(View.GONE);
-            counter.setVisibility(View.GONE);
-            showGif();
-            return;
-        }
-        if (work.pageCount() < 2) modeButton.setVisibility(View.GONE);
-        // 先取得每張的尺寸（從相簿資料庫讀，很快）
-        decoder.execute(() -> {
-            List<int[]> s = new ArrayList<>();
-            for (int i = 0; i < work.pageCount(); i++) s.add(querySize(Uri.parse(work.uris.get(i))));
-            root.post(() -> {
-                sizes = s;
-                buildContent();
-            });
-        });
-    }
 
-    private boolean isVertical() {
-        return a.prefs().getBoolean("viewer_vertical", false);
+        pager.setAdapter(new WorksAdapter());
+        pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+            @Override
+            public void onPageSelected(int position) {
+                currentWork = position;
+                updateFav();
+                updateInfo();
+            }
+        });
+        pager.setCurrentItem(currentWork, false);
+        updateFav();
+        updateInfo();
     }
 
     private void updateFav() {
-        boolean fav = FavoritesStore.isFavorite(a, work.id);
+        boolean fav = FavoritesStore.isFavorite(a, works.get(currentWork).id);
         favButton.setImageResource(fav ? R.drawable.ic_heart : R.drawable.ic_heart_outline);
         favButton.setImageTintList(ColorStateList.valueOf(fav ? 0xFFFF4060 : 0xFFFFFFFF));
         favButton.setContentDescription(fav ? "從我的最愛移除" : "加入我的最愛");
     }
 
-    private void updateCounter() {
-        int n = work.pageCount();
-        counter.setVisibility(n > 1 ? View.VISIBLE : View.GONE);
-        counter.setText((current + 1) + " / " + n);
+    private void updateInfo() {
+        GalleryPage.Work w = works.get(currentWork);
+        StringBuilder sb = new StringBuilder();
+        sb.append(w.title.isEmpty() ? "（無標題）" : w.title).append('\n');
+        if (works.size() > 1) sb.append("作品 ").append(currentWork + 1).append(" / ").append(works.size());
+        if (w.pageCount() > 1) {
+            if (works.size() > 1) sb.append("・");
+            sb.append("第 ").append(currentPage[currentWork] + 1).append(" / ").append(w.pageCount()).append(" 張");
+        }
+        if (sb.charAt(sb.length() - 1) == '\n') sb.setLength(sb.length() - 1);
+        info.setText(sb.toString());
     }
 
-    private void buildContent() {
-        content.removeAllViews();
-        boolean vertical = isVertical();
-        modeButton.setText(vertical ? "上下滑動" : "左右滑動");
-        modeButton.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                vertical ? R.drawable.ic_swap_vert : R.drawable.ic_swap_horiz, 0, 0, 0);
-        updateCounter();
-        if (vertical) buildVertical();
-        else buildHorizontal();
+    // ------------------------------------------------------------------ 左右：作品
+
+    private final class WorksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+        @NonNull
+        @Override
+        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
+            FrameLayout page = new FrameLayout(a);
+            page.setLayoutParams(new ViewGroup.LayoutParams(-1, -1));
+            return new RecyclerView.ViewHolder(page) { };
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull RecyclerView.ViewHolder h, int pos) {
+            FrameLayout page = (FrameLayout) h.itemView;
+            page.removeAllViews();
+            page.setTag(pos);
+            GalleryPage.Work w = works.get(pos);
+            if (w.isGif()) bindGif(page, w);
+            else bindPages(page, w, pos);
+        }
+
+        @Override
+        public void onViewRecycled(@NonNull RecyclerView.ViewHolder h) {
+            FrameLayout page = (FrameLayout) h.itemView;
+            page.setTag(null);
+            page.removeAllViews(); // 釋放圖片記憶體
+        }
+
+        @Override
+        public int getItemCount() { return works.size(); }
     }
 
     // ------------------------------------------------------------------ 動圖
 
-    private void showGif() {
-        Drawable d;
-        try {
-            d = ImageDecoder.decodeDrawable(ImageDecoder.createSource(a.getContentResolver(), Uri.parse(work.gifUri)));
-        } catch (Exception e) {
-            Toast.makeText(a, "讀取失敗，檔案可能已從相簿刪除", Toast.LENGTH_LONG).show();
-            dialog.dismiss();
-            return;
-        }
+    private void bindGif(FrameLayout page, GalleryPage.Work w) {
         ZoomImageView iv = new ZoomImageView(a);
         iv.setContentDescription("GIF，兩指縮放、點兩下放大");
-        content.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-        iv.setContent(d, null);
-        if (d instanceof AnimatedImageDrawable) ((AnimatedImageDrawable) d).start();
-    }
-
-    // ------------------------------------------------------------------ 左右滑動：一次一張
-
-    private void buildHorizontal() {
-        ViewPager2 pager = new ViewPager2(a);
-        content.addView(pager, new FrameLayout.LayoutParams(-1, -1));
-        int n = work.pageCount();
-        int screenSize = Math.max(screenW, screenH);
-        List<ZoomImageView> views = new ArrayList<>();
-        pager.setAdapter(new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-            @NonNull
-            @Override
-            public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
-                FrameLayout page = new FrameLayout(a);
-                page.setLayoutParams(new ViewGroup.LayoutParams(-1, -1));
-                ZoomImageView iv = new ZoomImageView(a);
-                iv.setContentDescription("圖片，兩指縮放、點兩下放大");
-                page.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-                page.addView(spinner(), new FrameLayout.LayoutParams(px(40), px(40), Gravity.CENTER));
-                views.add(iv);
-                return new RecyclerView.ViewHolder(page) { };
+        page.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+        View loading = spinner();
+        page.addView(loading, new FrameLayout.LayoutParams(px(40), px(40), Gravity.CENTER));
+        Object tag = page.getTag();
+        decoder.execute(() -> {
+            Drawable d;
+            try {
+                d = ImageDecoder.decodeDrawable(ImageDecoder.createSource(a.getContentResolver(), Uri.parse(w.gifUri)));
+            } catch (Exception e) {
+                d = null;
             }
-
-            @Override
-            public void onBindViewHolder(@NonNull RecyclerView.ViewHolder h, int pos) {
-                FrameLayout page = (FrameLayout) h.itemView;
-                ZoomImageView iv = (ZoomImageView) page.getChildAt(0);
-                View loading = page.getChildAt(1);
-                iv.setContent(null, null);
-                iv.setTag(pos);
-                loading.setVisibility(View.VISIBLE);
-                Uri uri = Uri.parse(work.uris.get(pos));
-                decoder.execute(() -> {
-                    Bitmap bmp = decode(uri, screenSize, 0);
-                    iv.post(() -> {
-                        if (!Integer.valueOf(pos).equals(iv.getTag())) return;
-                        loading.setVisibility(View.GONE);
-                        if (bmp == null) {
-                            Toast.makeText(a, "第 " + (pos + 1) + " 張讀取失敗，可能已從相簿刪除", Toast.LENGTH_SHORT).show();
-                            return;
-                        }
-                        // 放大時改載入清晰版
-                        iv.setContent(new BitmapDrawable(a.getResources(), bmp), view -> {
-                            loading.setVisibility(View.VISIBLE);
-                            decoder.execute(() -> {
-                                Bitmap hd = decode(uri, 6000, 16_000_000);
-                                view.post(() -> {
-                                    loading.setVisibility(View.GONE);
-                                    if (hd != null && Integer.valueOf(pos).equals(view.getTag())) {
-                                        view.setHighRes(new BitmapDrawable(a.getResources(), hd));
-                                    }
-                                });
-                            });
-                        });
-                    });
-                });
-            }
-
-            @Override
-            public int getItemCount() { return n; }
-        });
-        pager.setOffscreenPageLimit(1);
-        pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
-            @Override
-            public void onPageSelected(int position) {
-                current = position;
-                updateCounter();
-                for (ZoomImageView z : views) {
-                    if (!Integer.valueOf(position).equals(z.getTag())) z.resetZoom();
+            Drawable fd = d;
+            page.post(() -> {
+                if (page.getTag() != tag) return;
+                loading.setVisibility(View.GONE);
+                if (fd == null) {
+                    showError(page, "讀取失敗，檔案可能已從相簿刪除");
+                    return;
                 }
-            }
+                iv.setContent(fd, null);
+                if (fd instanceof AnimatedImageDrawable) ((AnimatedImageDrawable) fd).start();
+            });
         });
-        pager.setCurrentItem(current, false);
     }
 
-    // ------------------------------------------------------------------ 上下滑動：連續捲動
+    // ------------------------------------------------------------------ 上下：同一作品的每一張
 
-    private void buildVertical() {
+    private void bindPages(FrameLayout page, GalleryPage.Work w, int workPos) {
         RecyclerView list = new RecyclerView(a);
         LinearLayoutManager lm = new LinearLayoutManager(a);
         list.setLayoutManager(lm);
-        list.setItemViewCacheSize(2);
+        list.setItemViewCacheSize(1);
         ZoomLayout zoom = new ZoomLayout(a, list);
-        content.addView(zoom, new FrameLayout.LayoutParams(-1, -1));
-        int n = work.pageCount();
-        // 解碼寬度：螢幕寬的 2 倍（放大後仍清楚），像素數也設上限避免記憶體不足
-        int decodeW = screenW * 2;
-        list.setAdapter(new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-            @NonNull
-            @Override
-            public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
-                FrameLayout page = new FrameLayout(a);
-                page.setLayoutParams(new RecyclerView.LayoutParams(-1, screenW));
-                ImageView iv = new ImageView(a);
-                iv.setScaleType(ImageView.ScaleType.FIT_XY);
-                iv.setContentDescription("圖片");
-                page.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-                page.addView(spinner(), new FrameLayout.LayoutParams(px(36), px(36), Gravity.CENTER));
-                return new RecyclerView.ViewHolder(page) { };
-            }
-
-            @Override
-            public void onBindViewHolder(@NonNull RecyclerView.ViewHolder h, int pos) {
-                FrameLayout page = (FrameLayout) h.itemView;
-                int[] s = sizes.get(pos);
-                int height = s[0] > 0 && s[1] > 0 ? Math.round((float) screenW * s[1] / s[0]) : screenW * 4 / 3;
-                ViewGroup.LayoutParams lp = page.getLayoutParams();
-                if (lp.height != height) {
-                    lp.height = height;
-                    page.setLayoutParams(lp);
-                }
-                ImageView iv = (ImageView) page.getChildAt(0);
-                View loading = page.getChildAt(1);
-                iv.setImageDrawable(null);
-                iv.setTag(pos);
-                loading.setVisibility(View.VISIBLE);
-                Uri uri = Uri.parse(work.uris.get(pos));
-                decoder.execute(() -> {
-                    if (!Integer.valueOf(pos).equals(iv.getTag())) return;
-                    Bitmap bmp = decodeWidth(uri, decodeW, 10_000_000);
-                    iv.post(() -> {
-                        if (!Integer.valueOf(pos).equals(iv.getTag())) return;
-                        loading.setVisibility(View.GONE);
-                        if (bmp == null) {
-                            Toast.makeText(a, "第 " + (pos + 1) + " 張讀取失敗，可能已從相簿刪除", Toast.LENGTH_SHORT).show();
-                            return;
-                        }
-                        // 尺寸一開始讀不到時，用實際圖片修正高度
-                        if (s[0] <= 0 || s[1] <= 0) {
-                            ViewGroup.LayoutParams p = page.getLayoutParams();
-                            p.height = Math.round((float) screenW * bmp.getHeight() / bmp.getWidth());
-                            page.setLayoutParams(p);
-                        }
-                        iv.setImageBitmap(bmp);
-                    });
-                });
-            }
-
-            @Override
-            public void onViewRecycled(@NonNull RecyclerView.ViewHolder h) {
-                ImageView iv = (ImageView) ((FrameLayout) h.itemView).getChildAt(0);
-                iv.setTag(null);
-                iv.setImageDrawable(null); // 釋放記憶體
-            }
-
-            @Override
-            public int getItemCount() { return n; }
+        page.addView(zoom, new FrameLayout.LayoutParams(-1, -1));
+        View loading = spinner();
+        page.addView(loading, new FrameLayout.LayoutParams(px(40), px(40), Gravity.CENTER));
+        Object tag = page.getTag();
+        // 先取得每張的尺寸（從相簿資料庫讀，很快），捲動時高度才不會跳
+        decoder.execute(() -> {
+            List<int[]> sizes = new ArrayList<>();
+            for (String u : w.uris) sizes.add(querySize(Uri.parse(u)));
+            page.post(() -> {
+                if (page.getTag() != tag) return;
+                loading.setVisibility(View.GONE);
+                list.setAdapter(new PagesAdapter(w, sizes));
+                lm.scrollToPositionWithOffset(currentPage[workPos], 0);
+            });
         });
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
-                // 畫面中間那一張算目前頁碼
+                // 畫面中間那一張算目前張數
                 View mid = rv.findChildViewUnder(rv.getWidth() / 2f, rv.getHeight() / 2f);
                 int p = mid == null ? RecyclerView.NO_POSITION : rv.getChildAdapterPosition(mid);
-                if (p != RecyclerView.NO_POSITION && p != current) {
-                    current = p;
-                    updateCounter();
+                if (p != RecyclerView.NO_POSITION && p != currentPage[workPos]) {
+                    currentPage[workPos] = p;
+                    if (workPos == currentWork) updateInfo();
                 }
             }
         });
-        lm.scrollToPositionWithOffset(current, 0);
+    }
+
+    private final class PagesAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+        private final GalleryPage.Work w;
+        private final List<int[]> sizes;
+        // 解碼寬度：螢幕寬的 2 倍（放大後仍清楚），總像素設上限避免記憶體不足
+        private final int decodeW = screenW * 2;
+
+        PagesAdapter(GalleryPage.Work w, List<int[]> sizes) {
+            this.w = w;
+            this.sizes = sizes;
+        }
+
+        @NonNull
+        @Override
+        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
+            FrameLayout item = new FrameLayout(a);
+            item.setLayoutParams(new RecyclerView.LayoutParams(-1, screenW));
+            ImageView iv = new ImageView(a);
+            iv.setScaleType(ImageView.ScaleType.FIT_XY);
+            iv.setContentDescription("圖片");
+            item.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+            item.addView(spinner(), new FrameLayout.LayoutParams(px(36), px(36), Gravity.CENTER));
+            return new RecyclerView.ViewHolder(item) { };
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull RecyclerView.ViewHolder h, int pos) {
+            FrameLayout item = (FrameLayout) h.itemView;
+            int[] s = sizes.get(pos);
+            int height = s[0] > 0 && s[1] > 0 ? Math.round((float) screenW * s[1] / s[0]) : screenW * 4 / 3;
+            ViewGroup.LayoutParams lp = item.getLayoutParams();
+            if (lp.height != height) {
+                lp.height = height;
+                item.setLayoutParams(lp);
+            }
+            ImageView iv = (ImageView) item.getChildAt(0);
+            View loading = item.getChildAt(1);
+            iv.setImageDrawable(null);
+            iv.setTag(pos);
+            loading.setVisibility(View.VISIBLE);
+            Uri uri = Uri.parse(w.uris.get(pos));
+            decoder.execute(() -> {
+                if (!Integer.valueOf(pos).equals(iv.getTag())) return;
+                Bitmap bmp = decodeWidth(uri, decodeW, 6_000_000);
+                iv.post(() -> {
+                    if (!Integer.valueOf(pos).equals(iv.getTag())) return;
+                    loading.setVisibility(View.GONE);
+                    if (bmp == null) {
+                        Toast.makeText(a, "第 " + (pos + 1) + " 張讀取失敗，可能已從相簿刪除", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (s[0] <= 0 || s[1] <= 0) {
+                        ViewGroup.LayoutParams p = item.getLayoutParams();
+                        p.height = Math.round((float) screenW * bmp.getHeight() / bmp.getWidth());
+                        item.setLayoutParams(p);
+                    }
+                    iv.setImageBitmap(bmp);
+                });
+            });
+        }
+
+        @Override
+        public void onViewRecycled(@NonNull RecyclerView.ViewHolder h) {
+            ImageView iv = (ImageView) ((FrameLayout) h.itemView).getChildAt(0);
+            iv.setTag(null);
+            iv.setImageDrawable(null);
+        }
+
+        @Override
+        public int getItemCount() { return w.uris.size(); }
     }
 
     // ------------------------------------------------------------------ 小工具
+
+    private void showError(FrameLayout page, String msg) {
+        TextView t = new TextView(a);
+        t.setText(msg);
+        t.setTextColor(0xFFBBBBBB);
+        t.setTextSize(14);
+        t.setGravity(Gravity.CENTER);
+        page.addView(t, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+    }
 
     private ImageButton roundButton(int icon, String desc) {
         ImageButton b = new ImageButton(a);
@@ -422,25 +390,6 @@ final class WorkViewer {
         } catch (Exception ignored) {
         }
         return new int[]{0, 0};
-    }
-
-    /** 長邊不超過 maxSide；maxPixels > 0 時總像素也不超過它 */
-    private Bitmap decode(Uri uri, int maxSide, int maxPixels) {
-        try {
-            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(a.getContentResolver(), uri),
-                    (dec, info, src) -> {
-                        int w = info.getSize().getWidth(), h = info.getSize().getHeight();
-                        float s = 1f;
-                        int longSide = Math.max(w, h);
-                        if (longSide > maxSide) s = (float) maxSide / longSide;
-                        if (maxPixels > 0 && (long) w * h * s * s > maxPixels) {
-                            s = (float) Math.sqrt((double) maxPixels / ((double) w * h));
-                        }
-                        if (s < 1f) dec.setTargetSize(Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s)));
-                    });
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     /** 寬度不超過 maxW、總像素不超過 maxPixels（長條漫畫也不會吃光記憶體） */

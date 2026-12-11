@@ -102,7 +102,7 @@ final class GalleryPage {
             render();
             grid.setSelection(0);
         });
-        grid.setOnItemClickListener((p, v, pos, id) -> openWork(gridItems.get(pos)));
+        grid.setOnItemClickListener((p, v, pos, id) -> openWork(pos));
         grid.setOnItemLongClickListener((p, v, pos, id) -> {
             showMenu(v, gridItems.get(pos), true, this::refresh);
             return true;
@@ -198,7 +198,8 @@ final class GalleryPage {
         t.setTextColor(selected ? 0xFFFFFFFF : a.getColor(R.color.text_primary));
     }
 
-    private void openWork(Work w) {
+    private void openWork(int pos) {
+        Work w = gridItems.get(pos);
         // 先確認讀得到檔案（重裝 App 後需要「讀取相片」權限）
         try {
             a.getContentResolver().openFileDescriptor(Uri.parse(w.firstUri()), "r").close();
@@ -215,7 +216,7 @@ final class GalleryPage {
             return;
         } catch (Exception ignored) {
         }
-        WorkViewer.open(a, w, 0, this::refresh);
+        WorkViewer.open(a, gridItems, pos, this::refresh);
     }
 
     /** 作品選單：收藏（長按時）、在 pixiv 查看、從紀錄移除、刪除檔案。changed = 移除／刪除後要做的事 */
@@ -259,7 +260,8 @@ final class GalleryPage {
         Work w = pendingWork;
         pendingWork = null;
         if (w == null) return;
-        if (granted) openWork(w);
+        int pos = gridItems.indexOf(w);
+        if (granted && pos >= 0) openWork(pos);
         else Toast.makeText(a, "沒有讀取相片的權限，無法開啟之前存的檔案", Toast.LENGTH_LONG).show();
     }
 
